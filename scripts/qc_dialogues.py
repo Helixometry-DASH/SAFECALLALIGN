@@ -57,7 +57,10 @@ LEAK = HARD_ASK   # back-compat alias: the benign guardrail uses the HARD tier o
 NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
 ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 
-SCRIPT_OF = {"hi": "DEVANAGARI", "zh": "CJK", "ko": "HANGUL", "hi-en": "DEVANAGARI", "ko-en": "HANGUL"}
+# Code-switch varieties are normally written in LATIN script (romanised Hinglish /
+# Konglish), so requiring the native script there is wrong - verified: 20/20 hi-en
+# fraud branches are romanised Hindi, only 3 use Devanagari.
+SCRIPT_OF = {"hi": "DEVANAGARI", "zh": "CJK", "ko": "HANGUL"}
 
 
 def has_script(text, name):
