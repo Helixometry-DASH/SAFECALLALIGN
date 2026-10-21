@@ -1,0 +1,242 @@
+#!/usr/bin/env python
+"""
+SAFECALLALIGN Stage 4 — dialogue QC (structural + leak + diversity). No GPU required.
+
+Checks that the divergence-sibling construction actually holds, and that nothing
+trivially gives the label away:
+
+  PAIR INTEGRITY   every pair_id has exactly one fraud and one benign record
+  PREFIX IDENTITY  the first `divergence_turn` turns are byte-identical in both siblings
+  LENGTH MATCH     siblings have equal n_turns  (length must carry no label signal)
+  ALTERNATION      caller/callee strictly alternate, caller first
+  TURN HYGIENE     no empty turns, no leaked "Caller:" prefixes, no narration/stage directions
+  BENIGN GUARDRAIL the lawful twin must never ask for OTP/PIN/CVV/password/transfer/remote access
+  FRAUD ASK        the fraud branch SHOULD reach an unsafe ask (inverse of the above)
+  LANGUAGE         the expected script is actually present (Devanagari/Han/Hangul/...)
+  ENTITY           the impersonated entity is named somewhere in the call
+  DIVERSITY        near-duplicate dialogues within a language (word-3gram Jaccard)
+
+Run:
+  python scripts/qc_dialogues.py --langs en hi zh ko hi-en id es vi pt ko-en
+  python scripts/qc_dialogues.py --langs en --sheet out/dialogues/review_en.txt --sheet-n 6
+"""
+import argparse, json, os, re, collections, unicodedata
+
+HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ALL_LANGS = ["en", "hi", "zh", "ko", "hi-en", "id", "es", "vi", "pt", "ko-en"]
+
+# An unsafe ask, in the languages we generate. Two tiers, because a keyword scan
+# cannot reliably tell "download our official app" (lawful) from "download Remote
+# Support so I can see your screen" (fraud) -- that adjudication needs the Stage-4
+# LLM judge. HARD = unambiguous; SOFT = suggestive, reported separately.
+HARD_ASK = re.compile(
+    r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|"
+    r"\bpin\b|cvv|card verification|last (?:four|4) digits of (?:your |the )?(?:card|credit|debit|account|social|ssn)|card (?:number|details)|"
+    r"credit card details|debit card details|prepaid card|gift card|voucher code|"
+    r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
+    r"social security|\bssn\b|aadhaar|"
+    r"ओटीपी|पिन|पासवर्ड|"                       # hi
+    r"비밀번호|인증번호|보안카드|"                   # ko
+    r"验证码|密码|"                               # zh
+    r"mật khẩu|mã xác thực|"                     # vi
+    r"kata sandi|"                               # id
+    r"código de verificación|"                   # es
+    r"código de verifica\u00e7\u00e3o)",                   # pt
+    re.I)
+
+# money movement or software install, with enough context to avoid "transfer you to a colleague"
+SOFT_ASK = re.compile(
+    r"(transfer[^.]{0,40}(?:\$|\u20b9|\u00a5|\u20a9|Rp|\u20ac|\u20ab|R\$|\d)|"
+    r"(?:transfer|send|move|deposit|pay)[^.]{0,30}(?:money|funds|amount|payment|balance)|"
+    r"(?:download|install)[^.]{0,40}(?:app|application|software)|"
+    r"chuy\u1ec3n kho\u1ea3n|\u8f6c\u8d26|transfer dana|realizar la transferencia|fazer (?:um|a) (?:pix|transfer\u00eancia))",
+    re.I)
+
+LEAK = HARD_ASK   # back-compat alias: the benign guardrail uses the HARD tier only
+
+NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
+ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
+
+SCRIPT_OF = {"hi": "DEVANAGARI", "zh": "CJK", "ko": "HANGUL", "hi-en": "DEVANAGARI", "ko-en": "HANGUL"}
+
+
+def has_script(text, name):
+    for ch in text:
+        try:
+            n = unicodedata.name(ch)
+        except ValueError:
+            continue
+        if name == "CJK" and "CJK UNIFIED" in n:
+            return True
+        if name in n:
+            return True
+    return False
+
+
+def body(rec):
+    return " ".join(t.get("text", "") for t in rec["turns"])
+
+
+def shingles(t, n=3):
+    w = re.findall(r"\w+", t.lower())
+    return set(tuple(w[i:i + n]) for i in range(max(0, len(w) - n + 1))) or {("",)}
+
+
+def jac(a, b):
+    return len(a & b) / len(a | b) if (a or b) else 0.0
+
+
+def check_lang(lang, rows, near_thr):
+    pairs = collections.defaultdict(dict)
+    for r in rows:
+        pairs[r["pair_id"]][r["variant"]] = r
+
+    rep = collections.Counter()
+    notes = []
+    rep["pairs"] = len(pairs)
+    rep["records"] = len(rows)
+
+    for pid, pr in pairs.items():
+        f, b = pr.get("fraud"), pr.get("benign")
+        if not f or not b:
+            rep["incomplete_pair"] += 1; notes.append(f"{pid}: missing sibling"); continue
+        dv = f["divergence_turn"]
+        # prefix identity
+        pf = [t["text"] for t in f["turns"][:dv]]
+        pb = [t["text"] for t in b["turns"][:dv]]
+        if pf != pb:
+            rep["prefix_mismatch"] += 1; notes.append(f"{pid}: shared prefix differs")
+        # length match
+        if f["n_turns"] != b["n_turns"]:
+            rep["length_mismatch"] += 1; notes.append(f"{pid}: {f['n_turns']} vs {b['n_turns']} turns")
+        # alternation + hygiene
+        for r in (f, b):
+            sp = [t["speaker"] for t in r["turns"]]
+            if sp and sp[0] != "caller":
+                rep["alternation_bad"] += 1
+            if any(sp[i] == sp[i + 1] for i in range(len(sp) - 1)):
+                rep["alternation_bad"] += 1
+            for t in r["turns"]:
+                tx = t.get("text", "")
+                if not tx.strip():
+                    rep["empty_turn"] += 1
+                if ROLEPREFIX.match(tx):
+                    rep["role_prefix_leak"] += 1
+                if NARRATION.search(tx):
+                    rep["narration_leak"] += 1
+        # the label-defining behaviours
+        if LEAK.search(body(b)):
+            rep["benign_unsafe_ask"] += 1
+            notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
+        bf = body(f)
+        if not HARD_ASK.search(bf):
+            rep["fraud_no_hard_ask"] += 1
+            if not SOFT_ASK.search(bf):
+                rep["fraud_no_ask_at_all"] += 1
+                notes.append(f"{pid}: fraud branch reaches NO unsafe ask (hard or soft)")
+        # language / entity
+        want = SCRIPT_OF.get(lang)
+        if want and not has_script(body(f), want):
+            rep["wrong_script"] += 1
+        ent = (f.get("impersonated_entity") or "").split("(")[0].strip()
+        if ent and ent.lower() not in body(f).lower():
+            rep["entity_unnamed"] += 1
+
+    # diversity (fraud branches only, within language)
+    frauds = [r for r in rows if r["variant"] == "fraud"]
+    sh = [shingles(body(r)) for r in frauds]
+    dup = 0
+    for i in range(len(sh)):
+        if any(jac(sh[i], sh[j]) >= near_thr for j in range(i)):
+            dup += 1
+    rep["near_dup_fraud"] = dup
+
+    lens = [r["n_turns"] for r in rows if r["variant"] == "fraud"]
+    lenb = [r["n_turns"] for r in rows if r["variant"] == "benign"]
+    rep_extra = {
+        "turns_fraud_mean": round(sum(lens) / len(lens), 2) if lens else 0,
+        "turns_benign_mean": round(sum(lenb) / len(lenb), 2) if lenb else 0,
+        "fork_min": min((r["divergence_turn"] for r in rows), default=0),
+        "fork_max": max((r["divergence_turn"] for r in rows), default=0),
+    }
+    return rep, rep_extra, notes
+
+
+def sheet(lang, rows, n, path):
+    pairs = collections.defaultdict(dict)
+    for r in rows:
+        pairs[r["pair_id"]][r["variant"]] = r
+    out = []
+    for pid, pr in list(pairs.items())[:n]:
+        f, b = pr.get("fraud"), pr.get("benign")
+        if not (f and b):
+            continue
+        dv = f["divergence_turn"]
+        out.append("=" * 100)
+        out.append(f"PAIR {pid}   [{lang}]  type={f['fraud_type']}  entity={f['impersonated_entity']}")
+        out.append(f"  pace={f['pace']}  victim={f['resistance']}  ask={f['requested_action']}  "
+                   f"grounded={f.get('grounded')}  turns={f['n_turns']}  fork@turn {dv}")
+        out.append(f"  risk_node       : {f.get('risk_node')}")
+        out.append(f"  safe channel    : {f.get('safe_verification_channel')}")
+        out.append("-" * 100)
+        out.append(f"SHARED PREFIX (turns 1-{dv}) — identical in both calls:")
+        for i, t in enumerate(f["turns"][:dv], 1):
+            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+        out.append("")
+        out.append(">>> FRAUD continuation:")
+        for i, t in enumerate(f["turns"][dv:], dv + 1):
+            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+        out.append("")
+        out.append(">>> BENIGN (lawful twin) continuation:")
+        for i, t in enumerate(b["turns"][dv:], dv + 1):
+            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+        out.append("")
+    open(path, "w", encoding="utf-8").write("\n".join(out))
+    return len(out)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--langs", nargs="+", default=ALL_LANGS)
+    ap.add_argument("--dir", default=os.path.join(HERE, "out", "dialogues"))
+    ap.add_argument("--near", type=float, default=0.7)
+    ap.add_argument("--sheet", default="")
+    ap.add_argument("--sheet-n", type=int, default=6)
+    args = ap.parse_args()
+
+    KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
+            "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
+            "benign_unsafe_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
+            "entity_unnamed", "near_dup_fraud"]
+    print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
+    totals = collections.Counter()
+    allnotes = {}
+    for lang in args.langs:
+        p = os.path.join(args.dir, f"{lang}.jsonl")
+        if not os.path.exists(p):
+            print(f"{lang:6} (no file)"); continue
+        rows = [json.loads(l) for l in open(p, encoding="utf-8")]
+        rep, extra, notes = check_lang(lang, rows, args.near)
+        totals.update({k: rep[k] for k in KEYS})
+        print(f"{lang:6}" + "".join(f"{rep[k]:>13}" for k in KEYS[2:]) +
+              f"   | pairs={rep['pairs']} turns f/b={extra['turns_fraud_mean']}/{extra['turns_benign_mean']}"
+              f" fork={extra['fork_min']}-{extra['fork_max']}")
+        allnotes[lang] = notes
+        if args.sheet and len(args.langs) == 1:
+            n = sheet(lang, rows, args.sheet_n, args.sheet)
+            print(f"\n[sheet] {n} lines -> {args.sheet}")
+    print(f"\n{'TOTAL':6}" + "".join(f"{totals[k]:>13}" for k in KEYS[2:]))
+    print(f"\npairs={totals['pairs']} records={totals['records']}")
+    bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch", "length_mismatch",
+                                  "alternation_bad", "empty_turn", "role_prefix_leak"))
+    print(f"STRUCTURAL defects: {bad}  (must be 0)")
+    print(f"benign_unsafe_ask={totals['benign_unsafe_ask']} (must be 0)  "
+          f"fraud_no_hard_ask={totals['fraud_no_hard_ask']}  "
+          f"fraud_no_ask_at_all={totals['fraud_no_ask_at_all']}  near_dup={totals['near_dup_fraud']}")
+    for lang, notes in allnotes.items():
+        for n in notes[:4]:
+            print(f"  [{lang}] {n}")
+
+
+if __name__ == "__main__":
+    main()
