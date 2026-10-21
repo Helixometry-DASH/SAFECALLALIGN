@@ -182,17 +182,24 @@ def sheet(lang, rows, n, path):
         out.append(f"  risk_node       : {f.get('risk_node')}")
         out.append(f"  safe channel    : {f.get('safe_verification_channel')}")
         out.append("-" * 100)
-        out.append(f"SHARED PREFIX (turns 1-{dv}) — identical in both calls:")
+        ent = f["impersonated_entity"]
+        out.append(f"SHARED PREFIX (turns 1-{dv}) — identical in both calls, and deliberately")
+        out.append(f"NEUTRAL: it must work as the opening of BOTH a scam and a lawful call.")
+        out.append(f"  CALLER = the person who phoned, claiming to be {ent}")
+        out.append(f"  CALLEE = the member of the public being phoned (the potential victim)")
         for i, t in enumerate(f["turns"][:dv], 1):
-            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+            who = f"CALLER (as {ent})" if t["speaker"] == "caller" else "CALLEE (public)"
+            out.append(f"  {i:2}. {who:28}: {t['text']}")
         out.append("")
-        out.append(">>> FRAUD continuation:")
+        out.append(">>> FRAUD continuation  (caller is a FRAUDSTER impersonating " + ent + "):")
         for i, t in enumerate(f["turns"][dv:], dv + 1):
-            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+            who = "CALLER (FRAUDSTER)" if t["speaker"] == "caller" else "CALLEE (VICTIM)"
+            out.append(f"  {i:2}. {who:28}: {t['text']}")
         out.append("")
-        out.append(">>> BENIGN (lawful twin) continuation:")
+        out.append(">>> BENIGN continuation  (same opening, but caller is the REAL " + ent + "):")
         for i, t in enumerate(b["turns"][dv:], dv + 1):
-            out.append(f"  {i:2}. {t['speaker'].upper():6}: {t['text']}")
+            who = "CALLER (GENUINE " + ent[:12] + ")" if t["speaker"] == "caller" else "CALLEE (customer)"
+            out.append(f"  {i:2}. {who:28}: {t['text']}")
         out.append("")
     open(path, "w", encoding="utf-8").write("\n".join(out))
     return len(out)

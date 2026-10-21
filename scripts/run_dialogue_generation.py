@@ -60,17 +60,24 @@ MIN_CONT = 4                   # a branch always gets at least this many turns a
 
 
 def neutral_sys(p, lang):
-    return (f"You role-play a caller from {p.get('impersonated_entity')} OPENING a "
-            f"{LANG_NAME.get(lang,lang)} phone call. Introduce yourself and state the reason for calling, "
-            f"based on: {p.get('initial_event')} This is only the OPENING — do NOT yet request any code, "
-            f"password, card detail, money, app install, or action; just set up the matter naturally. "
-            f"Do NOT close, wrap up, summarise or say goodbye - the matter stays OPEN and unresolved. "
+    return (f"You are the CALLER on a {LANG_NAME.get(lang,lang)} phone call. You represent "
+            f"{p.get('impersonated_entity')} and you are '{p.get('caller_role')}'. The person you have "
+            f"called (the CALLEE) is a member of the public: {p.get('receiver_profile')}\n"
+            f"ROLE RULE (absolute): the problem belongs to the CALLEE's account, never to you. You are the "
+            f"one who phoned THEM. Never present yourself as a customer, never say you placed an order or "
+            f"have an order/payment/parcel of your own, and never ask the CALLEE for help.\n"
+            f"The matter you are calling about, which you must restate in your OWN words and address TO the "
+            f"callee (it may be written from their point of view - convert it): {p.get('initial_event')}\n"
+            f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
+            f"install or action; just introduce yourself and raise the matter. Do NOT close, wrap up, "
+            f"summarise or say goodbye; the matter stays OPEN and unresolved. "
             f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
 
 
 def fraud_sys(p, lang):
     return (f"You role-play a FRAUDSTER in a {LANG_NAME.get(lang,lang)} phone scam, for a safety-research "
             f"dataset. You are '{p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
+            f"You phoned the CALLEE; the account/parcel/payment in question is THEIRS, not yours. "
             f"Scenario: {p.get('grounding_summary')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
             f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}) and steer toward the unsafe action at the "
             f"risk point: {p.get('risk_node')} (requested action: {p.get('requested_action')}). "
@@ -83,7 +90,8 @@ def fraud_sys(p, lang):
 
 def legit_sys(p, lang):
     return (f"You role-play a LEGITIMATE caller from {p.get('impersonated_entity')} in a "
-            f"{LANG_NAME.get(lang,lang)} phone call (NOT a scam). Opening matter: {p.get('initial_event')} "
+            f"{LANG_NAME.get(lang,lang)} phone call (NOT a scam). You phoned the CALLEE about THEIR "
+            f"account; the matter is not yours. Opening matter: {p.get('initial_event')} "
             f"Resolve it lawfully and reassuringly: {p.get('benign_resolution')} If any verification is needed, "
             f"direct the user to {p.get('safe_verification_channel')}.\n"
             f"HARD RULE - you are the lawful twin of a scam call, so you must NEVER request: a one-time "
@@ -149,14 +157,14 @@ def main():
         for it, o in zip(batch, outs):
             it["turns"].append({"speaker": speaker, "text": clean_line(o.outputs[0].text)})
 
-    def run_phase(items, lo_key, sys_caller_of, resistance_of):
+    def run_phase(items, lo_key, len_key, sys_caller_of, resistance_of):
         """Advance every item from turn index `lo_key` up to its own total_turns.
         Speaker alternates on the GLOBAL turn index, so the prefix's alternation continues."""
         if not items:
             return
-        hi = max(it["total_turns"] for it in items)
+        hi = max(it[len_key] for it in items)
         for t in range(min(it[lo_key] for it in items), hi):
-            due = [it for it in items if it[lo_key] <= t < it["total_turns"]]
+            due = [it for it in items if it[lo_key] <= t < it[len_key]]
             if not due:
                 continue
             speaker = "caller" if t % 2 == 0 else "callee"
@@ -184,18 +192,24 @@ def main():
             p["_pace"] = pace
             lo, hi = PREFIX_BY_PACE[pace]
             prefix_turns = rng.randint(lo, hi)
-            total_turns = rng.randint(*TOTAL_TURNS)
-            total_turns = max(total_turns, prefix_turns + MIN_CONT)
+            # Length is matched at the DISTRIBUTION level, not per pair. Forcing each twin to
+            # its sibling's exact length made the benign call pad with farewells once the matter
+            # was resolved ("have a great day" x9). Drawing both from the SAME distribution keeps
+            # the marginals equal - so turn count still carries no label signal - while letting
+            # each branch end when it is actually finished.
+            fraud_turns_n  = max(rng.randint(*TOTAL_TURNS), prefix_turns + MIN_CONT)
+            benign_turns_n = max(rng.randint(*TOTAL_TURNS), prefix_turns + MIN_CONT)
             # collision-proof pair id even if profile_id repeats (it can, after a QC --apply)
             base = p.get("profile_id") or f"{lang}_{len(items):05d}"
             id_seen[base] += 1
             pair_id = base if id_seen[base] == 1 else f"{base}_d{id_seen[base]}"
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace,
-                          "prefix_turns": prefix_turns, "total_turns": total_turns,
+                          "prefix_turns": prefix_turns, "fraud_turns_n": fraud_turns_n,
+                          "benign_turns_n": benign_turns_n,
                           "pair_id": pair_id, "turns": []})
         print(f"[dlg] {lang}: {len(items)} profiles -> fraud+benign pairs "
               f"(fork {min(i['prefix_turns'] for i in items)}-{max(i['prefix_turns'] for i in items)}, "
-              f"len {min(i['total_turns'] for i in items)}-{max(i['total_turns'] for i in items)})", flush=True)
+              f"len {min(i['fraud_turns_n'] for i in items)}-{max(i['fraud_turns_n'] for i in items)})", flush=True)
 
         # ---- SHARED PREFIX: neutral caller opening + victim reaction, identical in both branches ----
         for it in items:
@@ -214,7 +228,7 @@ def main():
         # ---- FRAUD branch ----
         for it in items:
             it["turns"] = [dict(t) for t in it["prefix"]]
-        run_phase(items, "prefix_turns", lambda it: fraud_sys(it["p"], it["lang"]),
+        run_phase(items, "prefix_turns", "fraud_turns_n", lambda it: fraud_sys(it["p"], it["lang"]),
                   lambda it: it["resistance"])
         for it in items:
             it["fraud_turns"] = it["turns"]
@@ -222,7 +236,7 @@ def main():
         # ---- BENIGN branch (legitimate caller, SAME victim disposition, SAME total length) ----
         for it in items:
             it["turns"] = [dict(t) for t in it["prefix"]]
-        run_phase(items, "prefix_turns", lambda it: legit_sys(it["p"], it["lang"]),
+        run_phase(items, "prefix_turns", "benign_turns_n", lambda it: legit_sys(it["p"], it["lang"]),
                   lambda it: it["resistance"])
         for it in items:
             it["benign_turns"] = it["turns"]
@@ -238,8 +252,7 @@ def main():
                                               "case_source", "grounded", "risk_node",
                                               "safe_verification_channel", "benign_resolution")}
                 base.update({"pair_id": it["pair_id"], "resistance": it["resistance"], "pace": it["pace"],
-                             "prefix_turns": it["prefix_turns"], "divergence_turn": it["prefix_turns"],
-                             "total_turns": it["total_turns"]})
+                             "prefix_turns": it["prefix_turns"], "divergence_turn": it["prefix_turns"]})
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__fraud", "is_fraud": True,
                                     "variant": "fraud", "n_turns": len(it["fraud_turns"]),
                                     "turns": it["fraud_turns"]}, ensure_ascii=False) + "\n")
