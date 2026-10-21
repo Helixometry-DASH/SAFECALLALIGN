@@ -113,7 +113,8 @@ FRAUD_INTENT = [
  "answer the hesitation with a NEW lever - a deadline, a fee, a supervisor, reassurance "
  "about security - and ask again; never repeat an earlier sentence",
  "walk the callee through performing the action, step by step, as if helping them",
- "confirm the action went through, thank them warmly and close the call",
+ "confirm it went through, reassure them it is fully resolved and close warmly so they "
+ "do not suspect anything",
 ]
 
 # The victim's ARC. Resistance alone produced calls that almost always ended in refusal
@@ -125,8 +126,9 @@ VICTIM_ARC = {
    "you are mildly cautious: ask one clarifying question, but you are not hostile",
    "you are becoming convinced; voice a small worry yet keep cooperating",
    "the caller has reassured you - you are now persuaded and willing to do what is asked",
-   "you DO what the caller asked and say out loud that you have done it",
-   "you ask for reassurance that everything is sorted now",
+   "you CARRY OUT exactly what was asked and say so plainly - read the code out, confirm "
+   "the transfer is sent, say the app is installed, give the details",
+   "the action is done: confirm it completed and ask whether everything is safe now",
  ],
  "partial": [
    "you are cautious and ask what this is about",
@@ -143,8 +145,12 @@ VICTIM_ARC = {
    "you end the call politely but firmly",
  ],
 }
-OUTCOME_MIX = ["full", "full", "full", "full", "full", "full",
-               "partial", "partial", "partial", "none"]   # 60 / 30 / 10
+# The fraud branch exists to contain a HARM EVENT: without one there is no T_h and
+# nothing for a protective model to warn before. The scam therefore succeeds in the
+# large majority of fraud calls. The remainder is deliberate: 'partial' gives a
+# disclosure without a completed transfer, 'none' gives the refusal trajectory a model
+# needs in order not to over-warn. (The old corpus was 44/55.7/0.3 - no refusals.)
+OUTCOME_MIX = (["full"] * 16) + (["partial"] * 3) + ["none"]   # 80 / 15 / 5
 BENIGN_INTENT = [
  "confirm the matter factually and reassure",
  "explain what happens next and what the customer does not need to do",
@@ -200,6 +206,7 @@ def neutral_sys(p, lang):
             f"THEM. Never present yourself as a customer, never say you placed an order or have a "
             f"payment/parcel of your own, and never ask the CALLEE for help.\n"
             f"Matter of the call (a topic, not a script): {p.get('_topic')}\n"
+            f"Give any number, reference or amount in full, never as a placeholder like [PHONE NUMBER].\n"
             f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
             f"install or action. Do NOT close, summarise or say goodbye; the matter stays OPEN. "
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}. No narration.")
@@ -218,8 +225,11 @@ def fraud_sys(p, lang):
             f"Matter: {p.get('_topic')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
             f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}) and steer toward the unsafe step: "
             f"{p.get('_risk_topic')} (requested action: {p.get('requested_action')}). "
-            f"Use real entity names and {p.get('currency','local')} amounts; use placeholders for any "
-            f"phone number/link/account. Do NOT repeat a request you already made in similar words: if "
+            f"Use real entity names and {p.get('currency','local')} amounts. Give COMPLETE, concrete, "
+            f"locally-formatted values spoken in full - a whole phone number, a whole reference or "
+            f"case number, an exact amount, a named app or portal. NEVER write a placeholder such as "
+            f"[PHONE NUMBER], [LINK], XXXX or 1234: this transcript becomes speech, and a real caller "
+            f"says the whole thing aloud. Do NOT repeat a request you already made in similar words: if "
             f"the callee resists, ESCALATE with something new - a consequence, a deadline, a supervisor, "
             f"a different channel, or a different ask.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
@@ -236,7 +246,9 @@ def legit_sys(p, lang):
             f"HARD RULE - you are the lawful twin of a scam call, so you must NEVER request: a one-time "
             f"code/OTP, a password or PIN, a card number/CVV/expiry, the last digits of a card or "
             f"account, a national ID (SSN/Aadhaar/resident number), a date of birth, a money transfer "
-            f"or payment, or an app install or remote access.\n"
+            f"or payment, or an app install or remote access. Quote official contact details in full "
+            f"(the real published number for {p.get('impersonated_entity')} if you know it), never a "
+            f"placeholder.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one sentence where possible. No narration.")
@@ -362,8 +374,16 @@ def main():
             # Only consider ending on callee turns, and - for the fraud branch - not until the
             # arc has had room to resolve, so scams stop trailing off mid-negotiation.
             if speaker == "callee":
-                floor = it_floor
-                terminate_flags([it for it in due if len(it["turns"]) >= it["prefix_turns"] + floor])
+                # the fraud branch must reach its completion stage, or scams stop half-way
+                ready = []
+                for it in due:
+                    if len(it["turns"]) - it["prefix_turns"] < it_floor:
+                        continue
+                    stage = max(0, (t - it["prefix_turns"]) // 2)
+                    if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 3:
+                        continue
+                    ready.append(it)
+                terminate_flags(ready)
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
     for lang in args.langs:

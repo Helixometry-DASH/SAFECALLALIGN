@@ -171,6 +171,10 @@ def check_lang(lang, rows, near_thr):
                 if NARRATION.search(tx):
                     rep["narration_leak"] += 1
         # the label-defining behaviours
+        if f.get("compliance_level") != "full":
+            rep["fraud_not_completed"] += 1
+        if re.search(r"\[[A-Z][A-Z _]{2,}\]|\bXXXX+\b", body(f) + body(b)):
+            rep["placeholder_left"] += 1
         if asks_unsafely(body(b), LEAK):
             rep["benign_unsafe_ask"] += 1
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
@@ -266,7 +270,8 @@ def main():
     KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
-            "entity_unnamed", "near_dup_fraud", "over_duration"]
+            "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
+            "placeholder_left"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
