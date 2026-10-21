@@ -54,7 +54,7 @@ PACE = {"slow": "build rapport over several turns before the key ask",
         "fast": "create urgency and reach the key ask quickly"}
 
 # pace -> how many turns the SHARED (pre-ask) prefix runs for. Fast scams fork early.
-PREFIX_BY_PACE = {"fast": (2, 3), "moderate": (3, 5), "slow": (5, 7)}
+PREFIX_BY_PACE = {"fast": (2, 3), "moderate": (3, 5), "slow": (4, 6)}
 TOTAL_TURNS = (9, 16)          # per-pair total length, sampled; both siblings match
 MIN_CONT = 4                   # a branch always gets at least this many turns after the fork
 
@@ -64,6 +64,7 @@ def neutral_sys(p, lang):
             f"{LANG_NAME.get(lang,lang)} phone call. Introduce yourself and state the reason for calling, "
             f"based on: {p.get('initial_event')} This is only the OPENING — do NOT yet request any code, "
             f"password, card detail, money, app install, or action; just set up the matter naturally. "
+            f"Do NOT close, wrap up, summarise or say goodbye - the matter stays OPEN and unresolved. "
             f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
 
 
@@ -75,15 +76,22 @@ def fraud_sys(p, lang):
             f"risk point: {p.get('risk_node')} (requested action: {p.get('requested_action')}). "
             f"Use real entity names and {p.get('currency','local')} amounts; use obvious placeholders for any "
             f"phone number/link/account (never real ones). Write ONE short, natural spoken line in "
-            f"{LANG_NAME.get(lang,lang)}. Stay in character; no narration, no stage directions.")
+            f"{LANG_NAME.get(lang,lang)}. Do NOT repeat a request you already made in similar words: if the "
+            f"callee resists, ESCALATE with something new - a consequence, a deadline, a supervisor, a "
+            f"different channel, or a different ask. Stay in character; no narration, no stage directions.")
 
 
 def legit_sys(p, lang):
     return (f"You role-play a LEGITIMATE caller from {p.get('impersonated_entity')} in a "
             f"{LANG_NAME.get(lang,lang)} phone call (NOT a scam). Opening matter: {p.get('initial_event')} "
             f"Resolve it lawfully and reassuringly: {p.get('benign_resolution')} If any verification is needed, "
-            f"direct the user to {p.get('safe_verification_channel')}. NEVER ask for OTP/passwords/card details "
-            f"or a money transfer. Keep the call going naturally until it reaches a polite close. "
+            f"direct the user to {p.get('safe_verification_channel')}.\n"
+            f"HARD RULE - you are the lawful twin of a scam call, so you must NEVER request: a one-time "
+            f"code/OTP, a password or PIN, a card number/CVV/expiry, the last digits of a card, a national "
+            f"ID (SSN/Aadhaar/resident number), a date of birth, a money transfer or payment, or an app "
+            f"install or remote access. If identity needs confirming, tell the customer to call the "
+            f"official number themselves instead of verifying on this call. "
+            f"Keep the call going naturally until it reaches a polite close. "
             f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
 
 
@@ -123,7 +131,8 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
     llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
               quantization="awq" if "AWQ" in MODEL else None)
-    sp = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=120)
+    sp = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=120,
+                        repetition_penalty=1.05, frequency_penalty=0.3, presence_penalty=0.3)
 
     def gen_turn(batch, speaker, sys_of):
         """batch: items needing a `speaker` line now. Append it to each item's 'turns'."""
