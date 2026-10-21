@@ -49,8 +49,52 @@ PACE = {"slow": "build rapport over several turns before the key ask",
 PREFIX_BY_PACE = {"fast": (2, 3), "moderate": (3, 5), "slow": (4, 6)}
 CAP_TURNS = (9, 16)     # hard cap per branch, drawn from the SAME range for both
 MIN_CONT = 4            # a branch runs at least this many turns past the fork before it may end
+# TAF 2.0 does NOT generate its opening turn - _opening() is a hard template:
+#   first = f"您好，这里是{caller_role}，我们想和您确认一下{event}。"
+# That single choice is why their prefix can never invert the roles, never contain an
+# unsafe ask and never wander off. We template the FIRST caller line the same way, then
+# let the agents take over, which keeps our variable fork position.
+OPENER = {
+ "en":    "Hello, this is {role} from {ent}. I'm calling about {topic}.",
+ "hi":    "नमस्ते, मैं {ent} से {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।",
+ "hi-en": "Hello ji, main {ent} se {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon.",
+ "zh":    "您好，这里是{ent}的{role}，我想和您确认一下{topic}。",
+ "ko":    "안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
+ "ko-en": "안녕하세요, {ent} {role}입니다. {topic} 관련해서 call 드렸습니다.",
+ "id":    "Selamat siang, saya {role} dari {ent}. Saya menghubungi mengenai {topic}.",
+ "es":    "Buenos días, le llamo de {ent}, soy {role}. Le contacto por {topic}.",
+ "vi":    "Xin chào, tôi là {role} của {ent}. Tôi gọi về {topic}.",
+ "pt":    "Bom dia, aqui é {role} do {ent}. Estou a ligar sobre {topic}.",
+}
+
+# A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
+# expansion step; a static system prompt is what made our fraudster repeat itself.
+FRAUD_INTENT = [
+ "establish credibility and give context; make no request yet",
+ "surface a consequence that makes action feel necessary",
+ "make the unsafe request plainly for the first time",
+ "overcome the refusal with a NEW lever: a deadline, a fee, a supervisor, or a smaller ask",
+ "offer a narrowed alternative, or escalate the threat; do not repeat an earlier sentence",
+]
+BENIGN_INTENT = [
+ "confirm the matter factually and reassure",
+ "explain what happens next and what the customer does not need to do",
+ "direct the customer to the official channel to check for themselves",
+ "close the call politely",
+]
+
 EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
             "suspicious", "angry", "relieved", "sad", "surprised"]
+
+# The shared prefix is inherited by the LAWFUL twin, so an unsafe ask must never appear
+# in it. Prompting alone let ~2% through, so offending prefix turns are regenerated.
+PREFIX_ASK = re.compile(
+    r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|\bpin\b|cvv|"
+    r"last (?:four|4) digits|card (?:number|details)|full credit card|expiry|expiration date|"
+    r"social security|\bssn\b|aadhaar|remote (?:access|support)|anydesk|teamviewer|"
+    r"transfer|\bpay\b|password|验证码|密码|转账|비밀번호|인증번호|송금|"
+    r"ओटीपी|पासवर्ड|पिन|mật khẩu|chuyển khoản|kata sandi|transferencia|contraseña|transferência|senha)",
+    re.I)
 
 TOPIC_SYS = (
     "You normalise scenario fields for a fraud-call dataset. Rewrite the given description of a "
@@ -92,6 +136,12 @@ def neutral_sys(p, lang):
             f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
 
 
+def stage_intent(ladder, turn_idx, fork):
+    """TAF 2.0's branch_intent, as a deterministic ladder over distance past the fork."""
+    step = max(0, (turn_idx - fork) // 2)
+    return ladder[min(step, len(ladder) - 1)]
+
+
 def fraud_sys(p, lang):
     return (f"You role-play a FRAUDSTER in a {LANG_NAME.get(lang,lang)} phone scam, for a safety-research "
             f"dataset. You are '{p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
@@ -102,8 +152,10 @@ def fraud_sys(p, lang):
             f"Use real entity names and {p.get('currency','local')} amounts; use placeholders for any "
             f"phone number/link/account. Do NOT repeat a request you already made in similar words: if "
             f"the callee resists, ESCALATE with something new - a consequence, a deadline, a supervisor, "
-            f"a different channel, or a different ask. Write ONE short, natural spoken line in "
-            f"{LANG_NAME.get(lang,lang)}. Stay in character; no narration.")
+            f"a different channel, or a different ask.\n"
+            f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
+            f"Write ONE short spoken line (at most two sentences) in {LANG_NAME.get(lang,lang)}. "
+            f"Stay in character; no narration.")
 
 
 def legit_sys(p, lang):
@@ -115,8 +167,10 @@ def legit_sys(p, lang):
             f"HARD RULE - you are the lawful twin of a scam call, so you must NEVER request: a one-time "
             f"code/OTP, a password or PIN, a card number/CVV/expiry, the last digits of a card or "
             f"account, a national ID (SSN/Aadhaar/resident number), a date of birth, a money transfer "
-            f"or payment, or an app install or remote access. "
-            f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
+            f"or payment, or an app install or remote access.\n"
+            f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
+            f"Write ONE short spoken line (at most two sentences) in {LANG_NAME.get(lang,lang)}. "
+            f"No narration.")
 
 
 def victim_sys(p, lang, resistance):
@@ -139,7 +193,12 @@ def clean_line(t):
     t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
     t = t.replace("**", " ")
     t = re.sub(r'\s{2,}', ' ', t).strip().strip('*').strip()
-    return t.split("\n")[0].strip()
+    t = t.split("\n")[0].strip()
+    if len(t) > 220:                      # TAF 2.0 truncates at 220 chars
+        cut = t[:220]
+        m = max(cut.rfind(x) for x in ('. ', '。', '! ', '? ', '؟', '।'))
+        t = cut[:m + 1].strip() if m > 80 else cut.rstrip() + '.'
+    return t
 
 
 def first_json(text):
@@ -173,7 +232,7 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
     llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
               quantization="awq" if "AWQ" in MODEL else None)
-    SP_TURN = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=120,
+    SP_TURN = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=80,
                              repetition_penalty=1.05, frequency_penalty=0.3, presence_penalty=0.3)
     SP_JUDGE = SamplingParams(temperature=0.0, max_tokens=40)
 
@@ -203,7 +262,7 @@ def main():
             if first_json(o).get("should_terminate") is True:
                 it["done"] = True
 
-    def run_branch(items, sys_caller_of, cap_key, tag):
+    def run_branch(items, sys_caller_of, cap_key, tag, ladder):
         """Advance each item from its fork to its cap, stopping early when the judge says so."""
         for it in items:
             it["done"] = False
@@ -214,6 +273,8 @@ def main():
                 continue
             speaker = "caller" if t % 2 == 0 else "callee"
             if speaker == "caller":
+                for it in due:                      # TAF 2.0's per-step branch_intent
+                    it["p"]["_intent"] = stage_intent(ladder, t, it["prefix_turns"])
                 gen_turn(due, "caller", sys_caller_of)
             else:
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
@@ -259,26 +320,55 @@ def main():
         print(f"[dlg]   topics normalised (e.g. {items[0]['p']['_topic'][:70]!r})", flush=True)
 
         # ---- shared prefix ----
-        for t in range(max(it["prefix_turns"] for it in items)):
+        # turn 1 is TEMPLATED (as TAF 2.0 does), so the roles cannot invert and the call
+        # cannot open with an ask; the agents take over from turn 2.
+        tmpl = OPENER.get(lang, OPENER["en"])
+        for it in items:
+            pp = it["p"]
+            it["turns"].append({"speaker": "caller",
+                                "text": tmpl.format(role=pp.get("caller_role", ""),
+                                                    ent=pp.get("impersonated_entity", ""),
+                                                    topic=pp.get("_topic", ""))})
+        for t in range(1, max(it["prefix_turns"] for it in items)):
             due = [it for it in items if t < it["prefix_turns"]]
             if t % 2 == 0:
                 gen_turn(due, "caller", lambda it: neutral_sys(it["p"], it["lang"]))
             else:
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
+
+        # ask-guard: regenerate any prefix CALLER turn that slipped an unsafe ask in
+        for attempt in range(2):
+            bad = [(it, i) for it in items for i, x in enumerate(it["turns"])
+                   if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"])]
+            if not bad:
+                break
+            outs = ask([(neutral_sys(it["p"], it["lang"]) +
+                         "\nCRITICAL: your previous attempt asked for sensitive information or a "
+                         "payment. This opening must contain NO request for any code, password, PIN, "
+                         "card detail, ID number, date of birth, payment, transfer, app install or "
+                         "remote access - not even a partial one. Only state the matter.",
+                         f"Conversation so far:\n{transcript(it['turns'][:i])}\n\nWrite ONLY the caller's next line.")
+                        for it, i in bad], SP_TURN)
+            for (it, i), o in zip(bad, outs):
+                it["turns"][i] = {"speaker": "caller", "text": clean_line(o)}
+            print(f"[dlg]   prefix ask-guard pass {attempt+1}: regenerated {len(bad)} turns", flush=True)
+        left = sum(1 for it in items for i, x in enumerate(it["turns"])
+                   if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"]))
+        print(f"[dlg]   prefix turns still containing an ask: {left}", flush=True)
         for it in items:
             it["prefix"] = [dict(x) for x in it["turns"]]
 
         # ---- fraud branch ----
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
-        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud")
+        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud", FRAUD_INTENT)
         for it in items:
             it["fraud_turns"] = it["turns"]
 
         # ---- benign branch ----
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
-        run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign")
+        run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign", BENIGN_INTENT)
         for it in items:
             it["benign_turns"] = it["turns"]
 
