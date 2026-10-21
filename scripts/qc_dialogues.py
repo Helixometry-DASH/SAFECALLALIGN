@@ -54,6 +54,30 @@ SOFT_ASK = re.compile(
 
 LEAK = HARD_ASK   # back-compat alias: the benign guardrail uses the HARD tier only
 
+# A lawful call very often NAMES the sensitive items in order to disown them
+# ("you will never need to give us your OTP or PIN"). That is correct behaviour and
+# desirable data, so a negated mention must not count as an unsafe ask.
+NEGATION = re.compile(
+    r"(never|not |n't|no need|do not|won't|without|rather than|instead of|"
+    r"\bno\b|nunca|n[ãa]o|jamais|"                                  # es / pt
+    r"tidak|jangan|tanpa|"                                           # id
+    r"kh[ôo]ng|"                                                     # vi
+    r"नहीं|कभी|बिना|"                                                  # hi
+    r"nahi|nahin|zaroorat nahi|zarurat nahi|"                        # romanised hi / hi-en
+    r"않|없|마세요|마십시오|필요 없|"                                     # ko
+    r"不|无需|不会|请勿|切勿)",                                          # zh
+    re.I)
+
+
+def asks_unsafely(text, pattern):
+    """True only for a NON-negated unsafe ask. Checks the clause around each hit."""
+    for m in pattern.finditer(text):
+        a, b = max(0, m.start() - 110), min(len(text), m.end() + 60)
+        if not NEGATION.search(text[a:b]):
+            return True
+    return False
+
+
 NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
 ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 
@@ -130,9 +154,11 @@ def check_lang(lang, rows, near_thr):
                 if NARRATION.search(tx):
                     rep["narration_leak"] += 1
         # the label-defining behaviours
-        if LEAK.search(body(b)):
+        if asks_unsafely(body(b), LEAK):
             rep["benign_unsafe_ask"] += 1
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
+        elif LEAK.search(body(b)):
+            rep["benign_disowns_ask"] += 1      # good: names the items to refuse them
         bf = body(f)
         if not HARD_ASK.search(bf):
             rep["fraud_no_hard_ask"] += 1
@@ -218,7 +244,7 @@ def main():
 
     KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
-            "benign_unsafe_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
+            "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "entity_unnamed", "near_dup_fraud"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
