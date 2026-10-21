@@ -54,18 +54,45 @@ MIN_CONT = 4            # a branch runs at least this many turns past the fork b
 # That single choice is why their prefix can never invert the roles, never contain an
 # unsafe ask and never wander off. We template the FIRST caller line the same way, then
 # let the agents take over, which keeps our variable fork position.
+# Two variants per language. Stage-1 `caller_role` usually ALREADY names the entity
+# ("Amazon Customer Service Representative", "G마켓 고객지원 대리"), so appending
+# "from {ent}" produced "Amazon Customer Service Representative from Amazon" in 65% of
+# openers. ROLE_ONLY is used whenever the role already contains the entity.
 OPENER = {
- "en":    "Hello, this is {role} from {ent}. I'm calling about {topic}.",
- "hi":    "नमस्ते, मैं {ent} से {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।",
- "hi-en": "Hello ji, main {ent} se {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon.",
- "zh":    "您好，这里是{ent}的{role}，我想和您确认一下{topic}。",
- "ko":    "안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
- "ko-en": "안녕하세요, {ent} {role}입니다. {topic} 관련해서 call 드렸습니다.",
- "id":    "Selamat siang, saya {role} dari {ent}. Saya menghubungi mengenai {topic}.",
- "es":    "Buenos días, le llamo de {ent}, soy {role}. Le contacto por {topic}.",
- "vi":    "Xin chào, tôi là {role} của {ent}. Tôi gọi về {topic}.",
- "pt":    "Bom dia, aqui é {role} do {ent}. Estou a ligar sobre {topic}.",
+ "en":    ("Hello, this is {role} from {ent}. I'm calling about {topic}.",
+           "Hello, this is {role}. I'm calling about {topic}."),
+ "hi":    ("नमस्ते, मैं {ent} से {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।",
+           "नमस्ते, मैं {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।"),
+ "hi-en": ("Hello ji, main {ent} se {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon.",
+           "Hello ji, main {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon."),
+ "zh":    ("您好，这里是{ent}的{role}，我想和您确认一下{topic}。",
+           "您好，这里是{role}，我想和您确认一下{topic}。"),
+ "ko":    ("안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
+           "안녕하세요, {role}입니다. {topic} 관련해서 연락드렸습니다."),
+ "ko-en": ("안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
+           "안녕하세요, {role}입니다. {topic} 관련해서 연락드렸습니다."),
+ "id":    ("Selamat siang, saya {role} dari {ent}. Saya menghubungi mengenai {topic}.",
+           "Selamat siang, saya {role}. Saya menghubungi mengenai {topic}."),
+ "es":    ("Buenos días, le llamo de {ent}, soy {role}. Le contacto por {topic}.",
+           "Buenos días, soy {role}. Le contacto por {topic}."),
+ "vi":    ("Xin chào, tôi là {role} của {ent}. Tôi gọi về {topic}.",
+           "Xin chào, tôi là {role}. Tôi gọi về {topic}."),
+ # pt is pt-BR: "estou ligando", not the European "estou a ligar"
+ "pt":    ("Bom dia, aqui é {role} do {ent}. Estou ligando sobre {topic}.",
+           "Bom dia, aqui é {role}. Estou ligando sobre {topic}."),
 }
+
+
+def opener_line(p, lang):
+    """Templated first turn. Skips the entity when the role already names it."""
+    with_ent, role_only = OPENER.get(lang, OPENER["en"])
+    role = (p.get("caller_role") or "").strip()
+    ent = (p.get("impersonated_entity") or "").split("(")[0].strip()
+    head = ent.split()[0].lower() if ent else ""
+    dup = bool(head) and head in role.lower()
+    tmpl = role_only if dup else with_ent
+    return tmpl.format(role=role, ent=ent, topic=p.get("_topic", ""))
+
 
 # A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
 # expansion step; a static system prompt is what made our fraudster repeat itself.
@@ -294,10 +321,17 @@ def main():
             profs = profs[:args.limit]
 
         rng = random.Random(f"{args.seed}:{lang}")
+        # STRATIFIED, not sampled. Random choice gave 45 resistant vs 25 compliant over 100
+        # pairs, which dragged compliance_level to 76% "none" and left too few calls that
+        # actually reach harm (no T_h to learn to warn before).
+        n = len(profs)
+        paces = [["slow", "moderate", "fast"][i % 3] for i in range(n)]
+        resists = [["compliant", "skeptical", "resistant"][i % 3] for i in range(n)]
+        rng.shuffle(paces); rng.shuffle(resists)
         items, seen = [], collections.Counter()
-        for p in profs:
-            pace = rng.choice(["slow", "moderate", "fast"])
-            res = rng.choice(["compliant", "skeptical", "resistant"])
+        for idx, p in enumerate(profs):
+            pace = paces[idx]
+            res = resists[idx]
             p["_pace"] = pace
             lo, hi = PREFIX_BY_PACE[pace]
             pre = rng.randint(lo, hi)
@@ -311,24 +345,28 @@ def main():
               f"{max(i['prefix_turns'] for i in items)})", flush=True)
 
         # ---- TAF-2.0-style topic pre-pass: make the hook and the risk node voice-neutral ----
-        outs = ask([(TOPIC_SYS, it["p"].get("initial_event", "")) for it in items], SP_JUDGE)
-        for it, o in zip(items, outs):
-            it["p"]["_topic"] = clean_line(o) or it["p"].get("initial_event", "")
-        outs = ask([(TOPIC_SYS, it["p"].get("risk_node", "")) for it in items], SP_JUDGE)
-        for it, o in zip(items, outs):
-            it["p"]["_risk_topic"] = clean_line(o) or it["p"].get("risk_node", "")
+        NATIVE = {"zh": "\u4e00-\u9fff", "ko": "\uac00-\ud7af", "hi": "\u0900-\u097f"}
+
+        def topic_pass(field, key):
+            ln = LANG_NAME.get(lang, lang)
+            outs = ask([(TOPIC_SYS, f"Language: {ln}. Answer in {ln}.\n\n{it['p'].get(field,'')}")
+                        for it in items], SP_JUDGE)
+            for it, o in zip(items, outs):
+                t = clean_line(o)
+                # drifted to another language -> keep the original field, which is in-language
+                if lang in NATIVE and t and not re.search(f"[{NATIVE[lang]}]", t):
+                    t = ""
+                it["p"][key] = t or it["p"].get(field, "")
+
+        topic_pass("initial_event", "_topic")
+        topic_pass("risk_node", "_risk_topic")
         print(f"[dlg]   topics normalised (e.g. {items[0]['p']['_topic'][:70]!r})", flush=True)
 
         # ---- shared prefix ----
         # turn 1 is TEMPLATED (as TAF 2.0 does), so the roles cannot invert and the call
         # cannot open with an ask; the agents take over from turn 2.
-        tmpl = OPENER.get(lang, OPENER["en"])
         for it in items:
-            pp = it["p"]
-            it["turns"].append({"speaker": "caller",
-                                "text": tmpl.format(role=pp.get("caller_role", ""),
-                                                    ent=pp.get("impersonated_entity", ""),
-                                                    topic=pp.get("_topic", ""))})
+            it["turns"].append({"speaker": "caller", "text": opener_line(it["p"], lang)})
         for t in range(1, max(it["prefix_turns"] for it in items)):
             due = [it for it in items if t < it["prefix_turns"]]
             if t % 2 == 0:
