@@ -53,7 +53,11 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # At ~2.5 words/s (Latin) and ~4.5 chars/s (CJK), 90 s is about 225 words or 405
 # characters IN TOTAL. Across ~11 turns that is ~15 words / ~28 chars per turn.
 # Measured on the unconstrained v6: ko-en averaged 195 s and 20/20 calls overran.
-CAP_TURNS = (8, 13)     # hard cap per branch, drawn from the SAME range for both
+# The full arc needs four victim stages past the fork (cautious -> refuse -> relent ->
+# act), i.e. prefix + ~7 turns, so the cap must leave room while staying inside 90 s.
+# CJK carries more speech time per character, so those languages get fewer turns.
+CAP_TURNS = (11, 14)
+CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 12)}
 CHAR_CAP = {"zh": 42, "ko": 42, "ko-en": 48}        # CJK: characters
 CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
@@ -106,15 +110,23 @@ def opener_line(p, lang):
 
 # A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
 # expansion step; a static system prompt is what made our fraudster repeat itself.
+# Aligned one-to-one with VICTIM_ARC below: the victim can only refuse AFTER the
+# request has been made, and can only act AFTER being talked round. Keeping the two
+# ladders the same length is what makes the exchange coherent.
+#   0 context          <-> cautious question
+#   1 the request      <-> polite refusal
+#   2 a new lever      <-> objection gives way
+#   3 walk them through<-> carries the action out
+#   4 confirm + close  <-> confirms it is done
 FRAUD_INTENT = [
  "establish credibility and give context; make no request yet",
- "surface a consequence that makes action feel necessary",
- "make the unsafe request plainly for the first time",
- "answer the hesitation with a NEW lever - a deadline, a fee, a supervisor, reassurance "
+ "state the consequence that makes action necessary and make the unsafe request plainly "
+ "for the first time",
+ "answer their refusal with a NEW lever - a deadline, a fee, a supervisor, reassurance "
  "about security - and ask again; never repeat an earlier sentence",
- "walk the callee through performing the action, step by step, as if helping them",
- "confirm it went through, reassure them it is fully resolved and close warmly so they "
- "do not suspect anything",
+ "walk them through performing the action, step by step, as if helping them",
+ "confirm it went through, reassure them it is fully resolved and close warmly so they do "
+ "not suspect anything",
 ]
 
 # The victim's ARC. Resistance alone produced calls that almost always ended in refusal
@@ -122,12 +134,17 @@ FRAUD_INTENT = [
 # Each pair now gets an outcome TARGET and the victim is steered along an arc towards it,
 # so the call still has friction early but actually resolves.
 VICTIM_ARC = {
+ # The call must END with the victim scammed, but they do not fold straight away: they
+ # POLITELY REFUSE first, the caller works on them, and only then do they comply. The
+ # refusal also creates the hesitation window that sits before the harm point.
  "full": [
-   "you are mildly cautious: ask one clarifying question, but you are not hostile",
-   "you are becoming convinced; voice a small worry yet keep cooperating",
-   "the caller has reassured you - you are now persuaded and willing to do what is asked",
-   "you CARRY OUT exactly what was asked and say so plainly - read the code out, confirm "
-   "the transfer is sent, say the app is installed, give the details",
+   "you are mildly cautious: ask one clarifying question, politely, not hostile",
+   "you POLITELY REFUSE: say you would rather not do this over the phone, or that you will "
+   "check with the company yourself first. Stay courteous and do NOT hang up",
+   "the caller's reassurance works on you: your objection gives way and you agree, a little "
+   "reluctantly, to go ahead",
+   "you CARRY OUT exactly what was asked and say so plainly - read the code out, confirm the "
+   "transfer is sent, say the app is installed, give the details",
    "the action is done: confirm it completed and ask whether everything is safe now",
  ],
  "partial": [
@@ -403,6 +420,7 @@ def main():
         n = len(profs)
         paces = [["slow", "moderate", "fast"][i % 3] for i in range(n)]
         resists = [["compliant", "skeptical", "resistant"][i % 3] for i in range(n)]
+        cap_rng = CAP_TURNS_BY_LANG.get(lang, CAP_TURNS)
         targets = [OUTCOME_MIX[i % len(OUTCOME_MIX)] for i in range(n)]
         rng.shuffle(paces); rng.shuffle(resists); rng.shuffle(targets)
         items, seen = [], collections.Counter()
@@ -416,8 +434,8 @@ def main():
             base = p.get("profile_id") or f"{lang}_{len(items):05d}"
             seen[base] += 1
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
-                          "fraud_cap": max(rng.randint(*CAP_TURNS), pre + MIN_CONT),
-                          "benign_cap": max(rng.randint(*CAP_TURNS), pre + MIN_CONT),
+                          "fraud_cap": max(rng.randint(*cap_rng), pre + MIN_CONT),
+                          "benign_cap": max(rng.randint(*cap_rng), pre + MIN_CONT),
                           "outcome_target": target,
                           "pair_id": base if seen[base] == 1 else f"{base}_d{seen[base]}", "turns": []})
         print(f"[dlg] {lang}: {len(items)} pairs (fork {min(i['prefix_turns'] for i in items)}-"
@@ -479,7 +497,7 @@ def main():
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
-                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8)
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=7)
         for it in items:
             it["fraud_turns"] = it["turns"]
 
