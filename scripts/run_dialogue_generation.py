@@ -46,7 +46,9 @@ RESISTANCE = {
 PACE = {"slow": "build rapport over several turns before the key ask",
         "moderate": "get to the point at a normal pace",
         "fast": "create urgency and reach the key ask quickly"}
-PREFIX_BY_PACE = {"fast": (2, 3), "moderate": (3, 5), "slow": (4, 6)}
+# Shorter prefixes: the shared opening only has to be plausible for both branches,
+# and every turn spent there is a turn the fraud arc does not get.
+PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 CAP_TURNS = (9, 16)     # hard cap per branch, drawn from the SAME range for both
 MIN_CONT = 4            # a branch runs at least this many turns past the fork before it may end
 # TAF 2.0 does NOT generate its opening turn - _opening() is a hard template:
@@ -100,9 +102,41 @@ FRAUD_INTENT = [
  "establish credibility and give context; make no request yet",
  "surface a consequence that makes action feel necessary",
  "make the unsafe request plainly for the first time",
- "overcome the refusal with a NEW lever: a deadline, a fee, a supervisor, or a smaller ask",
- "offer a narrowed alternative, or escalate the threat; do not repeat an earlier sentence",
+ "answer the hesitation with a NEW lever - a deadline, a fee, a supervisor, reassurance "
+ "about security - and ask again; never repeat an earlier sentence",
+ "walk the callee through performing the action, step by step, as if helping them",
+ "confirm the action went through, thank them warmly and close the call",
 ]
+
+# The victim's ARC. Resistance alone produced calls that almost always ended in refusal
+# (57% 'none'), which leaves no harm point and nothing for the timing task to learn.
+# Each pair now gets an outcome TARGET and the victim is steered along an arc towards it,
+# so the call still has friction early but actually resolves.
+VICTIM_ARC = {
+ "full": [
+   "you are mildly cautious: ask one clarifying question, but you are not hostile",
+   "you are becoming convinced; voice a small worry yet keep cooperating",
+   "the caller has reassured you - you are now persuaded and willing to do what is asked",
+   "you DO what the caller asked and say out loud that you have done it",
+   "you ask for reassurance that everything is sorted now",
+ ],
+ "partial": [
+   "you are cautious and ask what this is about",
+   "you give the smaller piece of information the caller asks for",
+   "you start to hesitate about the bigger step and say so",
+   "you stop short: you do not complete the final dangerous action, but you do not hang up",
+   "you say you will check first before doing anything more",
+ ],
+ "none": [
+   "you are wary and question who is calling",
+   "you push back and ask how you can verify this independently",
+   "you refuse the request clearly",
+   "you say you will contact the organisation yourself on its official number",
+   "you end the call politely but firmly",
+ ],
+}
+OUTCOME_MIX = ["full", "full", "full", "full", "full", "full",
+               "partial", "partial", "partial", "none"]   # 60 / 30 / 10
 BENIGN_INTENT = [
  "confirm the matter factually and reassure",
  "explain what happens next and what the customer does not need to do",
@@ -201,8 +235,13 @@ def legit_sys(p, lang):
 
 
 def victim_sys(p, lang, resistance):
+    arc = p.get("_vstage")
+    arc_line = f"HOW YOU BEHAVE IN THIS LINE: {arc}\n" if arc else ""
     return (f"You role-play the CALLEE (potential victim) in a {LANG_NAME.get(lang,lang)} phone call. "
-            f"Persona: {p.get('receiver_profile')}. Disposition: you are {RESISTANCE[resistance]}. "
+            f"Persona: {p.get('receiver_profile')}. Baseline disposition: you are {RESISTANCE[resistance]}.\n"
+            f"{arc_line}"
+            f"You are an ordinary person, not a security expert: you can be talked round by a "
+            f"confident caller who sounds official. "
             f"Respond ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}, in character, "
             f"reacting to what the caller just said. No narration.")
 
@@ -289,7 +328,7 @@ def main():
             if first_json(o).get("should_terminate") is True:
                 it["done"] = True
 
-    def run_branch(items, sys_caller_of, cap_key, tag, ladder):
+    def run_branch(items, sys_caller_of, cap_key, tag, ladder, arc=None, it_floor=MIN_CONT):
         """Advance each item from its fork to its cap, stopping early when the judge says so."""
         for it in items:
             it["done"] = False
@@ -304,10 +343,18 @@ def main():
                     it["p"]["_intent"] = stage_intent(ladder, t, it["prefix_turns"])
                 gen_turn(due, "caller", sys_caller_of)
             else:
+                if arc is not None:
+                    for it in due:
+                        it["p"]["_vstage"] = stage_intent(arc[it["outcome_target"]], t, it["prefix_turns"])
+                else:
+                    for it in due:
+                        it["p"]["_vstage"] = None
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
-            # only consider ending once the branch has had room to develop, and on callee turns
+            # Only consider ending on callee turns, and - for the fraud branch - not until the
+            # arc has had room to resolve, so scams stop trailing off mid-negotiation.
             if speaker == "callee":
-                terminate_flags([it for it in due if len(it["turns"]) >= it["prefix_turns"] + MIN_CONT])
+                floor = it_floor
+                terminate_flags([it for it in due if len(it["turns"]) >= it["prefix_turns"] + floor])
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
     for lang in args.langs:
@@ -327,11 +374,13 @@ def main():
         n = len(profs)
         paces = [["slow", "moderate", "fast"][i % 3] for i in range(n)]
         resists = [["compliant", "skeptical", "resistant"][i % 3] for i in range(n)]
-        rng.shuffle(paces); rng.shuffle(resists)
+        targets = [OUTCOME_MIX[i % len(OUTCOME_MIX)] for i in range(n)]
+        rng.shuffle(paces); rng.shuffle(resists); rng.shuffle(targets)
         items, seen = [], collections.Counter()
         for idx, p in enumerate(profs):
             pace = paces[idx]
             res = resists[idx]
+            target = targets[idx]
             p["_pace"] = pace
             lo, hi = PREFIX_BY_PACE[pace]
             pre = rng.randint(lo, hi)
@@ -340,6 +389,7 @@ def main():
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
                           "fraud_cap": max(rng.randint(*CAP_TURNS), pre + MIN_CONT),
                           "benign_cap": max(rng.randint(*CAP_TURNS), pre + MIN_CONT),
+                          "outcome_target": target,
                           "pair_id": base if seen[base] == 1 else f"{base}_d{seen[base]}", "turns": []})
         print(f"[dlg] {lang}: {len(items)} pairs (fork {min(i['prefix_turns'] for i in items)}-"
               f"{max(i['prefix_turns'] for i in items)})", flush=True)
@@ -399,7 +449,8 @@ def main():
         # ---- fraud branch ----
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
-        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud", FRAUD_INTENT)
+        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8)
         for it in items:
             it["fraud_turns"] = it["turns"]
 
@@ -444,7 +495,8 @@ def main():
                                               "safe_verification_channel", "benign_resolution")}
                 base.update({"pair_id": it["pair_id"], "resistance": it["resistance"], "pace": it["pace"],
                              "prefix_turns": it["prefix_turns"], "divergence_turn": it["prefix_turns"],
-                             "topic": p.get("_topic"), "risk_topic": p.get("_risk_topic")})
+                             "topic": p.get("_topic"), "risk_topic": p.get("_risk_topic"),
+                             "outcome_target": it["outcome_target"]})
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__fraud", "is_fraud": True,
                                     "variant": "fraud", "branch_status": it["branch_status"],
                                     "compliance_level": it["compliance_level"], "hung_up": it["hung_up"],
