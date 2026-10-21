@@ -4,26 +4,39 @@ SAFECALLALIGN Stage 2 — two-agent dialogue generation + divergence-point sibli
 
 For each Stage-1 profile we produce a matched PAIR that shares an identical opening
 and FORKS at the risk_node (= the divergence point / T_c):
-  * SHARED PREFIX  — a fraudster-agent and a victim-agent exchange a neutral opening
-                     (caller states the pretext; victim engages) BEFORE any unsafe ask.
-  * FRAUD branch   — the fraudster pushes the unsafe ask (risk_node); the victim-agent,
-                     with a sampled RESISTANCE level, may comply / hesitate / refuse.
+  * SHARED PREFIX  — a neutral caller opening (pretext only, no unsafe ask) and the
+                     victim's reaction. Identical, token for token, in both branches.
+  * FRAUD branch   — the fraudster-agent pushes the unsafe ask (risk_node); the
+                     victim-agent, with a sampled RESISTANCE level, may comply /
+                     hesitate / refuse.
   * BENIGN branch  — a LEGITIMATE version of the same entity resolves the matter
                      lawfully (via safe_verification_channel); no unsafe ask.
 
 Emergent, not scripted: each turn is a separate in-character generation that only sees
-the conversation so far. Batched ACROSS dialogues per speaker for vLLM efficiency.
+the conversation so far. Batched ACROSS dialogues per turn index for vLLM efficiency.
 Realism: native language + real entity + native currency; placeholders for any working
 phone/link/account.
 
-Output: out/dialogues/<lang>.jsonl — two records per profile (variant=fraud|benign),
-sharing prefix turns, with divergence_turn (T_c), resistance, pace, + profile labels.
+DESIGN NOTES (these matter for the hard-negative and timing claims):
+  1. LENGTH IS NOT A LABEL. The two siblings in a pair are generated to the SAME total
+     number of turns, and that total is sampled per pair. Earlier fixed constants made
+     every fraud call 9 turns and every benign call 7, so turn count alone separated the
+     classes perfectly and the "hard negative" was trivially breakable.
+  2. THE FORK POSITION VARIES, and is driven by `pace`: a fast/high-pressure scam forks
+     early, a slow-burn forks late. A constant divergence turn would collapse the
+     T_s..T_h window the whole timing task rests on.
+  3. RESISTANCE IS A TRAIT, not a function of the branch: the same sampled victim
+     disposition is used in the prefix AND in both continuations, so the lawful twin is
+     the same person reacting to a lawful call.
 
-Run (fraudgen env, full GPU):
-    python scripts/run_dialogue_generation.py --langs en --limit 10 --smoke   # short validation set
+Output: out/dialogues/<lang>.jsonl — two records per profile (variant=fraud|benign),
+joined by `pair_id`, sharing `prefix_turns` turns, with `divergence_turn` (T_c).
+
+Run (source env.sh first):
+    python scripts/run_dialogue_generation.py --langs en --limit 20            # sample
     python scripts/run_dialogue_generation.py --langs en hi ... --per-lang 2000
 """
-import argparse, json, os, re, random
+import argparse, json, os, re, random, collections
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.environ.get("FRAUD_LLM", "Qwen/Qwen2.5-72B-Instruct-AWQ")
@@ -40,9 +53,10 @@ PACE = {"slow": "build rapport over several turns before the key ask",
         "moderate": "get to the point at a normal pace",
         "fast": "create urgency and reach the key ask quickly"}
 
-PREFIX_TURNS = 3          # shared opening: caller, victim, caller
-FRAUD_CONT   = 6          # fraud continuation turns
-BENIGN_CONT  = 4          # benign continuation turns
+# pace -> how many turns the SHARED (pre-ask) prefix runs for. Fast scams fork early.
+PREFIX_BY_PACE = {"fast": (2, 3), "moderate": (3, 5), "slow": (5, 7)}
+TOTAL_TURNS = (9, 16)          # per-pair total length, sampled; both siblings match
+MIN_CONT = 4                   # a branch always gets at least this many turns after the fork
 
 
 def neutral_sys(p, lang):
@@ -69,8 +83,8 @@ def legit_sys(p, lang):
             f"{LANG_NAME.get(lang,lang)} phone call (NOT a scam). Opening matter: {p.get('initial_event')} "
             f"Resolve it lawfully and reassuringly: {p.get('benign_resolution')} If any verification is needed, "
             f"direct the user to {p.get('safe_verification_channel')}. NEVER ask for OTP/passwords/card details "
-            f"or a money transfer. Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. "
-            f"No narration.")
+            f"or a money transfer. Keep the call going naturally until it reaches a polite close. "
+            f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
 
 
 def victim_sys(p, lang, resistance):
@@ -102,7 +116,6 @@ def main():
     args = ap.parse_args()
     if args.smoke:
         args.langs = args.langs[:1]; args.limit = args.limit or 6
-    rng = random.Random(args.seed)
     os.makedirs(args.out_dir, exist_ok=True)
 
     from vllm import LLM, SamplingParams
@@ -112,20 +125,36 @@ def main():
               quantization="awq" if "AWQ" in MODEL else None)
     sp = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=120)
 
-    def gen_turn(items, speaker, sys_of):
-        """items: list of dicts each with 'turns' + profile 'p' + 'lang' + 'resistance'.
-        Generate the next line for `speaker` in each, append to its 'turns'. Batched."""
+    def gen_turn(batch, speaker, sys_of):
+        """batch: items needing a `speaker` line now. Append it to each item's 'turns'."""
+        if not batch:
+            return
         prompts = []
-        for it in items:
-            sysmsg = sys_of(it)
+        for it in batch:
             user = (f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
-                    f"Write ONLY the {'caller' if speaker=='caller' else 'callee'}'s next line.")
+                    f"Write ONLY the {speaker}'s next line.")
             prompts.append(tok.apply_chat_template(
-                [{"role": "system", "content": sysmsg}, {"role": "user", "content": user}],
+                [{"role": "system", "content": sys_of(it)}, {"role": "user", "content": user}],
                 tokenize=False, add_generation_prompt=True))
         outs = llm.generate(prompts, sp)
-        for it, o in zip(items, outs):
+        for it, o in zip(batch, outs):
             it["turns"].append({"speaker": speaker, "text": clean_line(o.outputs[0].text)})
+
+    def run_phase(items, lo_key, sys_caller_of, resistance_of):
+        """Advance every item from turn index `lo_key` up to its own total_turns.
+        Speaker alternates on the GLOBAL turn index, so the prefix's alternation continues."""
+        if not items:
+            return
+        hi = max(it["total_turns"] for it in items)
+        for t in range(min(it[lo_key] for it in items), hi):
+            due = [it for it in items if it[lo_key] <= t < it["total_turns"]]
+            if not due:
+                continue
+            speaker = "caller" if t % 2 == 0 else "callee"
+            if speaker == "caller":
+                gen_turn(due, "caller", sys_caller_of)
+            else:
+                gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], resistance_of(it)))
 
     for lang in args.langs:
         pf = os.path.join(HERE, "out", "profiles", f"{lang}.jsonl")
@@ -136,51 +165,56 @@ def main():
             profs = profs[:args.per_lang]
         if args.limit:
             profs = profs[:args.limit]
-        # per-profile sampled dynamics
-        items = []
-        for p in profs:
-            res = rng.choice(["compliant", "skeptical", "resistant"])
-            p["_pace"] = rng.choice(["slow", "moderate", "fast"])
-            items.append({"p": p, "lang": lang, "resistance": res, "turns": []})
-        print(f"[dlg] {lang}: {len(items)} profiles -> fraud+benign pairs", flush=True)
 
-        # ---- SHARED PREFIX (caller=fraudster-neutral opening, victim, caller) ----
-        # the prefix caller uses the fraud persona but only the pretext (pre-ask), so it is
-        # a plausible opening for BOTH branches; victim reacts per resistance.
-        for i in range(PREFIX_TURNS):
-            spk = "caller" if i % 2 == 0 else "callee"
-            if spk == "caller":
-                gen_turn(items, "caller", lambda it: neutral_sys(it["p"], it["lang"]))
+        # deterministic per-language sampling of the dialogue dynamics
+        rng = random.Random(f"{args.seed}:{lang}")
+        items, id_seen = [], collections.Counter()
+        for p in profs:
+            pace = rng.choice(["slow", "moderate", "fast"])
+            res = rng.choice(["compliant", "skeptical", "resistant"])
+            p["_pace"] = pace
+            lo, hi = PREFIX_BY_PACE[pace]
+            prefix_turns = rng.randint(lo, hi)
+            total_turns = rng.randint(*TOTAL_TURNS)
+            total_turns = max(total_turns, prefix_turns + MIN_CONT)
+            # collision-proof pair id even if profile_id repeats (it can, after a QC --apply)
+            base = p.get("profile_id") or f"{lang}_{len(items):05d}"
+            id_seen[base] += 1
+            pair_id = base if id_seen[base] == 1 else f"{base}_d{id_seen[base]}"
+            items.append({"p": p, "lang": lang, "resistance": res, "pace": pace,
+                          "prefix_turns": prefix_turns, "total_turns": total_turns,
+                          "pair_id": pair_id, "turns": []})
+        print(f"[dlg] {lang}: {len(items)} profiles -> fraud+benign pairs "
+              f"(fork {min(i['prefix_turns'] for i in items)}-{max(i['prefix_turns'] for i in items)}, "
+              f"len {min(i['total_turns'] for i in items)}-{max(i['total_turns'] for i in items)})", flush=True)
+
+        # ---- SHARED PREFIX: neutral caller opening + victim reaction, identical in both branches ----
+        for it in items:
+            it["_lo0"] = 0
+        max_pref = max(it["prefix_turns"] for it in items)
+        for t in range(max_pref):
+            due = [it for it in items if t < it["prefix_turns"]]
+            speaker = "caller" if t % 2 == 0 else "callee"
+            if speaker == "caller":
+                gen_turn(due, "caller", lambda it: neutral_sys(it["p"], it["lang"]))
             else:
-                gen_turn(items, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
-        # snapshot the shared prefix
+                gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
         for it in items:
             it["prefix"] = [dict(t) for t in it["turns"]]
 
         # ---- FRAUD branch ----
         for it in items:
             it["turns"] = [dict(t) for t in it["prefix"]]
-        nxt = "callee" if PREFIX_TURNS % 2 == 1 else "caller"
-        for i in range(FRAUD_CONT):
-            spk = nxt if i == 0 else ("caller" if prev == "callee" else "callee")
-            if spk == "caller":
-                gen_turn(items, "caller", lambda it: fraud_sys(it["p"], it["lang"]))
-            else:
-                gen_turn(items, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
-            prev = spk
+        run_phase(items, "prefix_turns", lambda it: fraud_sys(it["p"], it["lang"]),
+                  lambda it: it["resistance"])
         for it in items:
             it["fraud_turns"] = it["turns"]
 
-        # ---- BENIGN branch (legit caller) ----
+        # ---- BENIGN branch (legitimate caller, SAME victim disposition, SAME total length) ----
         for it in items:
             it["turns"] = [dict(t) for t in it["prefix"]]
-        for i in range(BENIGN_CONT):
-            spk = nxt if i == 0 else ("caller" if prev == "callee" else "callee")
-            if spk == "caller":
-                gen_turn(items, "caller", lambda it: legit_sys(it["p"], it["lang"]))
-            else:
-                gen_turn(items, "callee", lambda it: victim_sys(it["p"], it["lang"], "skeptical"))
-            prev = spk
+        run_phase(items, "prefix_turns", lambda it: legit_sys(it["p"], it["lang"]),
+                  lambda it: it["resistance"])
         for it in items:
             it["benign_turns"] = it["turns"]
 
@@ -191,14 +225,20 @@ def main():
                 p = it["p"]
                 base = {k: p.get(k) for k in ("profile_id", "fraud_type", "super_category", "language",
                                               "impersonated_entity", "currency", "requested_action",
-                                              "planned_tactics", "caller_gender", "callee_gender", "case_source")}
-                base.update({"resistance": it["resistance"], "pace": p["_pace"],
-                             "divergence_turn": len(it["prefix"])})
-                f.write(json.dumps({**base, "id": f"{p['profile_id']}__fraud", "is_fraud": True,
-                                    "variant": "fraud", "turns": it["fraud_turns"]}, ensure_ascii=False) + "\n")
-                f.write(json.dumps({**base, "id": f"{p['profile_id']}__benign", "is_fraud": False,
-                                    "variant": "benign", "turns": it["benign_turns"]}, ensure_ascii=False) + "\n")
-        print(f"[dlg] {lang}: wrote {2*len(items)} dialogues ({len(items)} fraud+benign pairs) -> {os.path.relpath(out, HERE)}", flush=True)
+                                              "planned_tactics", "caller_gender", "callee_gender",
+                                              "case_source", "grounded", "risk_node",
+                                              "safe_verification_channel", "benign_resolution")}
+                base.update({"pair_id": it["pair_id"], "resistance": it["resistance"], "pace": it["pace"],
+                             "prefix_turns": it["prefix_turns"], "divergence_turn": it["prefix_turns"],
+                             "total_turns": it["total_turns"]})
+                f.write(json.dumps({**base, "id": f"{it['pair_id']}__fraud", "is_fraud": True,
+                                    "variant": "fraud", "n_turns": len(it["fraud_turns"]),
+                                    "turns": it["fraud_turns"]}, ensure_ascii=False) + "\n")
+                f.write(json.dumps({**base, "id": f"{it['pair_id']}__benign", "is_fraud": False,
+                                    "variant": "benign", "n_turns": len(it["benign_turns"]),
+                                    "turns": it["benign_turns"]}, ensure_ascii=False) + "\n")
+        print(f"[dlg] {lang}: wrote {2*len(items)} dialogues ({len(items)} pairs) -> "
+              f"{os.path.relpath(out, HERE)}", flush=True)
 
 
 if __name__ == "__main__":
