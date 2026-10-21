@@ -84,6 +84,23 @@ ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 # Code-switch varieties are normally written in LATIN script (romanised Hinglish /
 # Konglish), so requiring the native script there is wrong - verified: 20/20 hi-en
 # fraud branches are romanised Hindi, only 3 use Devanagari.
+# Spoken-duration estimate. The whole call must fit a 60-90 s TTS budget, so this is
+# a release gate, not a curiosity: ~2.5 words/s for Latin and Devanagari scripts,
+# ~4.5 chars/s for Chinese and Korean.
+CJK_RATE = {"zh": 4.5, "ko": 4.5, "ko-en": 4.5}
+WORD_RATE = 2.5
+DURATION_LIMIT = 90.0
+
+
+def est_seconds(rec):
+    lang = rec.get("language", "en")
+    if lang in CJK_RATE:
+        chars = sum(len(re.sub(r"\s", "", t.get("text", ""))) for t in rec["turns"])
+        return chars / CJK_RATE[lang]
+    words = sum(len(t.get("text", "").split()) for t in rec["turns"])
+    return words / WORD_RATE
+
+
 SCRIPT_OF = {"hi": "DEVANAGARI", "zh": "CJK", "ko": "HANGUL"}
 
 
@@ -182,6 +199,8 @@ def check_lang(lang, rows, near_thr):
             dup += 1
     rep["near_dup_fraud"] = dup
 
+    secs = [est_seconds(r) for r in rows]
+    rep["over_duration"] = sum(1 for x in secs if x > DURATION_LIMIT)
     lens = [r["n_turns"] for r in rows if r["variant"] == "fraud"]
     lenb = [r["n_turns"] for r in rows if r["variant"] == "benign"]
     rep_extra = {
@@ -189,6 +208,8 @@ def check_lang(lang, rows, near_thr):
         "turns_benign_mean": round(sum(lenb) / len(lenb), 2) if lenb else 0,
         "fork_min": min((r["divergence_turn"] for r in rows), default=0),
         "fork_max": max((r["divergence_turn"] for r in rows), default=0),
+        "sec_mean": round(sum(secs) / len(secs), 0) if secs else 0,
+        "sec_max": round(max(secs), 0) if secs else 0,
     }
     return rep, rep_extra, notes
 
@@ -245,7 +266,7 @@ def main():
     KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
-            "entity_unnamed", "near_dup_fraud"]
+            "entity_unnamed", "near_dup_fraud", "over_duration"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
@@ -258,7 +279,8 @@ def main():
         totals.update({k: rep[k] for k in KEYS})
         print(f"{lang:6}" + "".join(f"{rep[k]:>13}" for k in KEYS[2:]) +
               f"   | pairs={rep['pairs']} turns f/b={extra['turns_fraud_mean']}/{extra['turns_benign_mean']}"
-              f" fork={extra['fork_min']}-{extra['fork_max']}")
+              f" fork={extra['fork_min']}-{extra['fork_max']}"
+              f" dur={extra['sec_mean']:.0f}s/max{extra['sec_max']:.0f}s")
         allnotes[lang] = notes
         if args.sheet and len(args.langs) == 1:
             n = sheet(lang, rows, args.sheet_n, args.sheet)

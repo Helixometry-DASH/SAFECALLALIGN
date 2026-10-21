@@ -49,7 +49,15 @@ PACE = {"slow": "build rapport over several turns before the key ask",
 # Shorter prefixes: the shared opening only has to be plausible for both branches,
 # and every turn spent there is a turn the fraud arc does not get.
 PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
-CAP_TURNS = (9, 16)     # hard cap per branch, drawn from the SAME range for both
+# SPOKEN-DURATION BUDGET: the whole call must be speakable in 60-90 s.
+# At ~2.5 words/s (Latin) and ~4.5 chars/s (CJK), 90 s is about 225 words or 405
+# characters IN TOTAL. Across ~11 turns that is ~15 words / ~28 chars per turn.
+# Measured on the unconstrained v6: ko-en averaged 195 s and 20/20 calls overran.
+CAP_TURNS = (8, 13)     # hard cap per branch, drawn from the SAME range for both
+CHAR_CAP = {"zh": 42, "ko": 42, "ko-en": 48}        # CJK: characters
+CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
+BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
+BREVITY_DEFAULT = "at most 15 words"
 MIN_CONT = 4            # a branch runs at least this many turns past the fork before it may end
 # TAF 2.0 does NOT generate its opening turn - _opening() is a hard template:
 #   first = f"您好，这里是{caller_role}，我们想和您确认一下{event}。"
@@ -194,7 +202,7 @@ def neutral_sys(p, lang):
             f"Matter of the call (a topic, not a script): {p.get('_topic')}\n"
             f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
             f"install or action. Do NOT close, summarise or say goodbye; the matter stays OPEN. "
-            f"Write ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}. No narration.")
+            f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}. No narration.")
 
 
 def stage_intent(ladder, turn_idx, fork):
@@ -215,8 +223,8 @@ def fraud_sys(p, lang):
             f"the callee resists, ESCALATE with something new - a consequence, a deadline, a supervisor, "
             f"a different channel, or a different ask.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
-            f"Write ONE short spoken line (at most two sentences) in {LANG_NAME.get(lang,lang)}. "
-            f"Stay in character; no narration.")
+            f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
+            f"one sentence where possible. Stay in character; no narration.")
 
 
 def legit_sys(p, lang):
@@ -230,8 +238,8 @@ def legit_sys(p, lang):
             f"account, a national ID (SSN/Aadhaar/resident number), a date of birth, a money transfer "
             f"or payment, or an app install or remote access.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
-            f"Write ONE short spoken line (at most two sentences) in {LANG_NAME.get(lang,lang)}. "
-            f"No narration.")
+            f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
+            f"one sentence where possible. No narration.")
 
 
 def victim_sys(p, lang, resistance):
@@ -242,15 +250,15 @@ def victim_sys(p, lang, resistance):
             f"{arc_line}"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. "
-            f"Respond ONE short, natural spoken line in {LANG_NAME.get(lang,lang)}, in character, "
-            f"reacting to what the caller just said. No narration.")
+            f"Respond with ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
+            f"in character, reacting to what the caller just said. No narration.")
 
 
 def transcript(turns):
     return "\n".join(f"{'Caller' if t['speaker']=='caller' else 'Callee'}: {t['text']}" for t in turns)
 
 
-def clean_line(t):
+def clean_line(t, cap=220):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
     t = (t or "").strip().strip('"').strip()
@@ -260,10 +268,10 @@ def clean_line(t):
     t = t.replace("**", " ")
     t = re.sub(r'\s{2,}', ' ', t).strip().strip('*').strip()
     t = t.split("\n")[0].strip()
-    if len(t) > 220:                      # TAF 2.0 truncates at 220 chars
-        cut = t[:220]
+    if len(t) > cap:
+        cut = t[:cap]
         m = max(cut.rfind(x) for x in ('. ', '。', '! ', '? ', '؟', '।'))
-        t = cut[:m + 1].strip() if m > 80 else cut.rstrip() + '.'
+        t = cut[:m + 1].strip() if m > cap * 0.45 else cut.rstrip()
     return t
 
 
@@ -298,7 +306,7 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
     llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
               quantization="awq" if "AWQ" in MODEL else None)
-    SP_TURN = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=80,
+    SP_TURN = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=48,
                              repetition_penalty=1.05, frequency_penalty=0.3, presence_penalty=0.3)
     SP_JUDGE = SamplingParams(temperature=0.0, max_tokens=40)
 
@@ -316,7 +324,8 @@ def main():
         outs = ask([(sys_of(it), f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
                                  f"Write ONLY the {speaker}'s next line.") for it in batch], SP_TURN)
         for it, o in zip(batch, outs):
-            it["turns"].append({"speaker": speaker, "text": clean_line(o)})
+            cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+            it["turns"].append({"speaker": speaker, "text": clean_line(o, cap)})
 
     def terminate_flags(batch):
         """TAF 2.0's termination judge, batched."""
