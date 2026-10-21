@@ -1,0 +1,43 @@
+#!/bin/bash
+# SAFECALLALIGN — local environment for this machine.
+#   source /home/girish/Girish/SAFECALLALIGN/env.sh
+#
+# WHY THIS FILE EXISTS: this host sets XDG_CACHE_HOME=/media/NAS/cacheDir/girish,
+# and that NAS mount is unreliable (Input/output error). Anything honouring
+# XDG_CACHE_HOME (conda plugins, pip, and HuggingFace — whose HF_HOME defaults to
+# $XDG_CACHE_HOME/huggingface) would try to read/write the NAS. Every path below is
+# forced inside /home/girish so nothing ever touches the NAS.
+
+export XDG_CACHE_HOME=/home/girish/.cache
+export TMPDIR=/home/girish/tmp
+export PIP_CACHE_DIR=/home/girish/.cache/pip
+
+# HuggingFace: models + datasets live here (~40 GB for Qwen2.5-72B-AWQ)
+export HF_HOME=/home/girish/hf_cache
+
+# conda: the ToS plugin reads XDG_CACHE_HOME and crashes on the NAS -> disable plugins
+export CONDA_NO_PLUGINS=true
+export CONDA_PKGS_DIRS=/home/girish/miniconda3/pkgs
+
+# the project env (conda prefix inside the repo; git-ignored)
+export SCA_ROOT=/home/girish/Girish/SAFECALLALIGN
+export SCA_ENV=$SCA_ROOT/envs/fraudgen
+export PATH=$SCA_ENV/bin:/home/girish/miniconda3/bin:$PATH
+
+# generation / judge model
+export FRAUD_LLM=Qwen/Qwen2.5-72B-Instruct-AWQ
+
+# CUDA toolchain. vLLM ships CUDA 13 as a pip package; without CUDA_HOME, vLLM's
+# bundled deep_gemm fails its `assert cuda_home is not None` and FlashInfer cannot
+# JIT its sampling kernels -> "Engine core initialization failed" during warm-up.
+export CUDA_HOME="$(ls -d "$SCA_ENV"/lib/python*/site-packages/nvidia/cu13 2>/dev/null | head -1)"
+export CUDA_PATH="$CUDA_HOME"
+export PATH="$CUDA_HOME/bin:$PATH"
+
+# Skip FlashInfer's sampler: it JIT-compiles at every engine start-up (slow, fragile).
+# vLLM's native sampler is used instead. Drop this line to try the FlashInfer path.
+export VLLM_USE_FLASHINFER_SAMPLER=0
+
+# GPU hygiene
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export TOKENIZERS_PARALLELISM=false

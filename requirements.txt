@@ -9,9 +9,13 @@ accelerate==1.14.0
 json_repair==0.63.4
 PyYAML==6.0.3
 
-# IMPORTANT: pin setuptools — newer setuptools breaks torch.utils.cpp_extension,
-# which makes `from vllm import LLM` fail with "cannot import name 'LLM'".
-setuptools==75.8.0
+# IMPORTANT: keep setuptools in a window, do NOT pin it to one old version.
+#  - too NEW (e.g. 83.x) breaks torch.utils.cpp_extension, so `from vllm import LLM`
+#    fails with "cannot import name 'LLM'" (this bit us on the Kelvin2 cluster).
+#  - too OLD breaks the other way: torch 2.13.0 requires setuptools>=77.0.3 and
+#    vllm 0.28.0 requires >=77.0.3,<81.0.0, so the former `==75.8.0` pin is itself
+#    an unsatisfied constraint on this stack.
+setuptools>=77.0.3,<81.0.0
 
 # Optional (only if you measure audio duration later):
 # mutagen

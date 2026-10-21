@@ -22,3 +22,7 @@ __pycache__/
 # logs / tmp
 *.log
 *.tmp
+
+# local conda env (never commit)
+envs/
+tmp/
