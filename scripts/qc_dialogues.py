@@ -109,9 +109,11 @@ def check_lang(lang, rows, near_thr):
         pb = [t["text"] for t in b["turns"][:dv]]
         if pf != pb:
             rep["prefix_mismatch"] += 1; notes.append(f"{pid}: shared prefix differs")
-        # length match
-        if f["n_turns"] != b["n_turns"]:
-            rep["length_mismatch"] += 1; notes.append(f"{pid}: {f['n_turns']} vs {b['n_turns']} turns")
+        # NOTE: siblings deliberately no longer have equal length. With a termination judge a
+        # lawful call ends when it is settled while a scam keeps pushing, so per-pair equality
+        # would mean padding the benign twin with filler. What matters is that the two
+        # DISTRIBUTIONS match; that is reported per language as turns_fraud_mean/turns_benign_mean
+        # and as length_leak below.
         # alternation + hygiene
         for r in (f, b):
             sp = [t["speaker"] for t in r["turns"]]
@@ -237,7 +239,7 @@ def main():
             print(f"\n[sheet] {n} lines -> {args.sheet}")
     print(f"\n{'TOTAL':6}" + "".join(f"{totals[k]:>13}" for k in KEYS[2:]))
     print(f"\npairs={totals['pairs']} records={totals['records']}")
-    bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch", "length_mismatch",
+    bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch",
                                   "alternation_bad", "empty_turn", "role_prefix_leak"))
     print(f"STRUCTURAL defects: {bad}  (must be 0)")
     print(f"benign_unsafe_ask={totals['benign_unsafe_ask']} (must be 0)  "

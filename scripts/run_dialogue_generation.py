@@ -131,9 +131,14 @@ def transcript(turns):
 
 
 def clean_line(t):
-    t = (t or "").strip().strip('"').strip("*").strip()
+    """Spoken text only. Models occasionally emit markdown or stage directions
+    ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
+    t = (t or "").strip().strip('"').strip()
     t = re.sub(r'^(Caller|Callee|CALLER|CALLEE)\s*[:：-]\s*', '', t).strip()
-    t = re.sub(r'^[\*\(\[].*?[\*\)\]]\s*', '', t).strip()
+    t = re.sub(r'\[(?:pause|silence|sighs?|laughs?|background|beat)[^\]]*\]', ' ', t, flags=re.I)
+    t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
+    t = t.replace("**", " ")
+    t = re.sub(r'\s{2,}', ' ', t).strip().strip('*').strip()
     return t.split("\n")[0].strip()
 
 
