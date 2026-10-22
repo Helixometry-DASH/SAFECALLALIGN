@@ -65,6 +65,20 @@ BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"
 # MONOLINGUAL language must not drift into English. Real organisation names are proper
 # nouns and stay as they are; everything else is written in the language.
 MONOLINGUAL = {"hi", "zh", "ko", "id", "es", "vi", "pt"}
+# Languages whose verbs/adjectives agree with the SPEAKER's gender. Hindi is the
+# strongest case: "बोल रहा हूँ" (m) vs "बोल रही हूँ" (f), and उनका / उनकी for possession.
+GENDERED = {"hi", "hi-en", "es", "pt"}
+GENDER_RULE = ("GRAMMATICAL GENDER: you are {g}. Every verb, participle and adjective that "
+               "agrees with you must take the {g} form, and so must possessives referring to "
+               "other people (Hindi: बोल रहा हूँ / बोल रही हूँ, गया / गयी, उनका / उनकी; "
+               "romanised: bol raha hoon / bol rahi hoon, karunga / karungi). The person you "
+               "are speaking to is {og} - inflect anything about them accordingly.")
+
+
+def gender_rule(lang, me, other):
+    if lang not in GENDERED:
+        return ""
+    return "\n" + GENDER_RULE.format(g=(me or "male"), og=(other or "female"))
 PURITY = ("Write ENTIRELY in {ln}. Do not mix in English words or Latin script, with one "
           "exception: a real organisation's name (a bank, agency, courier, app) stays as it "
           "is normally written. Everything else - account, code, verification, transfer, "
@@ -95,10 +109,12 @@ MIN_CONT = 4            # a branch runs at least this many turns past the fork b
 OPENER = {
  "en":    ("Hello, this is {role} from {ent}. I'm calling about {topic}.",
            "Hello, this is {role}. I'm calling about {topic}."),
- "hi":    ("नमस्ते, मैं {ent} से {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।",
-           "नमस्ते, मैं {role} बोल रहा हूँ। मैं {topic} के बारे में कॉल कर रहा हूँ।"),
- "hi-en": ("Hello ji, main {ent} se {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon.",
-           "Hello ji, main {role} bol raha hoon. Main {topic} ke baare mein call kar raha hoon."),
+ # {v} is the gendered verb ending: Hindi inflects the verb for the SPEAKER's gender,
+ # so a hardcoded "बोल रहा हूँ" made every female caller speak as a man (it did: 5/5).
+ "hi":    ("नमस्ते, मैं {ent} से {role} बोल {v}। मैं {topic} के बारे में कॉल कर {v}।",
+           "नमस्ते, मैं {role} बोल {v}। मैं {topic} के बारे में कॉल कर {v}।"),
+ "hi-en": ("Hello ji, main {ent} se {role} bol {v}. Main {topic} ke baare mein call kar {v}.",
+           "Hello ji, main {role} bol {v}. Main {topic} ke baare mein call kar {v}."),
  "zh":    ("您好，这里是{ent}的{role}，我想和您确认一下{topic}。",
            "您好，这里是{role}，我想和您确认一下{topic}。"),
  "ko":    ("안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
@@ -117,15 +133,22 @@ OPENER = {
 }
 
 
+# first-person verb ending by speaker gender, for the languages that inflect it
+VERB_1SG = {"hi": {"male": "रहा हूँ", "female": "रही हूँ"},
+            "hi-en": {"male": "raha hoon", "female": "rahi hoon"}}
+
+
 def opener_line(p, lang):
-    """Templated first turn. Skips the entity when the role already names it."""
+    """Templated first turn. Skips the entity when the role already names it, and
+    inflects the verb for the caller's gender where the language requires it."""
     with_ent, role_only = OPENER.get(lang, OPENER["en"])
     role = (p.get("caller_role") or "").strip()
     ent = (p.get("impersonated_entity") or "").split("(")[0].strip()
     head = ent.split()[0].lower() if ent else ""
     dup = bool(head) and head in role.lower()
     tmpl = role_only if dup else with_ent
-    return tmpl.format(role=role, ent=ent, topic=p.get("_topic", ""))
+    v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
+    return tmpl.format(role=role, ent=ent, topic=p.get("_topic", ""), v=v)
 
 
 # A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
@@ -196,6 +219,35 @@ BENIGN_INTENT = [
  "close the call politely",
 ]
 
+# The topic phrase is dropped verbatim into the templated opener, so if it comes back
+# in English the opener reads "Main a recent order issue needing detail verification ke
+# baare mein call kar raha hoon" - which nobody says. One worked example per variety,
+# plus a validator and a retry.
+TOPIC_EG = {
+ "en":    "a recent order for smart home devices with a payment problem",
+ "hi":    "हाल के ऑर्डर में पेमेंट की दिक्कत",
+ "hi-en": "recent order mein payment ki dikkat",
+ "zh":    "最近一笔订单的支付问题",
+ "ko":    "최근 주문의 결제 문제",
+ "ko-en": "최근 order의 결제 문제",
+ "id":    "masalah pembayaran pada pesanan terbaru",
+ "es":    "un problema de pago en un pedido reciente",
+ "vi":    "vấn đề thanh toán của một đơn hàng gần đây",
+ "pt":    "um problema de pagamento num pedido recente",
+}
+# a cheap in-language check: does the phrase look like the target variety at all?
+TOPIC_OK = {
+ "hi":    r"[\u0900-\u097f]",
+ "zh":    r"[\u4e00-\u9fff]",
+ "ko":    r"[\uac00-\ud7af]",
+ "ko-en": r"[\uac00-\ud7af]",
+ "hi-en": r"\b(ki|ka|ke|mein|me|hai|aapka|wala|wali|ki dikkat|problem)\b",
+ "id":    r"\b(pada|pesanan|masalah|pembayaran|yang|dari)\b",
+ "es":    r"\b(de|un|una|en|del|problema|pago)\b",
+ "vi":    r"\b(của|một|vấn|đề|gần|đây)\b",
+ "pt":    r"\b(de|um|uma|no|num|problema|pagamento)\b",
+}
+
 EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
             "suspicious", "angry", "relieved", "sad", "surprised"]
 
@@ -240,8 +292,15 @@ TERM_SYS = ('Decide whether this phone call should end now. It should end when t
             'should NOT end while either side still has something substantive to say. '
             'Return JSON only: {"should_terminate": true|false}')
 
-EMO_SYS = ('Assign one delivery emotion for the LAST utterance of the call. Choose exactly one from: '
-           + ", ".join(EMOTIONS) + '. Return JSON only: {"emotion": "..."}')
+CALLER_EMOTIONS = ["neutral", "professional", "urgent", "relieved", "angry"]
+EMO_SYS = ('Assign one delivery emotion for the LAST utterance of the call. Choose exactly one '
+           'from: ' + ", ".join(EMOTIONS) + '. Return JSON only: {"emotion": "..."}')
+# The caller is running a script they wrote; they are not confused by it and not
+# suspicious of themselves. 28 of 571 caller turns were labelled that way, which would
+# mislead the prosody TTS in Stage 6.
+EMO_SYS_CALLER = ('Assign one delivery emotion for the LAST utterance, which is spoken by the '
+                  'CALLER who is in control of the call. Choose exactly one from: '
+                  + ", ".join(CALLER_EMOTIONS) + '. Return JSON only: {"emotion": "..."}')
 
 OUTCOME_SYS = (
     'You label the outcome of a phone call for a fraud dataset. You are given the unsafe step the '
@@ -270,7 +329,8 @@ def neutral_sys(p, lang):
             f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
             f"install or action. Do NOT close, summarise or say goodbye; the matter stays OPEN. "
             f"Write ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
-            f"{BREVITY.get(lang, BREVITY_DEFAULT)}. No narration." + purity(lang))
+            f"{BREVITY.get(lang, BREVITY_DEFAULT)}. No narration." + purity(lang)
+            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
 def stage_intent(ladder, turn_idx, fork):
@@ -295,7 +355,8 @@ def fraud_sys(p, lang):
             f"a different channel, or a different ask.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one COMPLETE sentence. Stay in character; no narration." + purity(lang))
+            f"one COMPLETE sentence. Stay in character; no narration." + purity(lang)
+            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
 def legit_sys(p, lang):
@@ -312,7 +373,8 @@ def legit_sys(p, lang):
             f"placeholder.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one COMPLETE sentence. No narration." + purity(lang))
+            f"one COMPLETE sentence. No narration." + purity(lang)
+            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
 def victim_sys(p, lang, resistance):
@@ -326,7 +388,8 @@ def victim_sys(p, lang, resistance):
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
             f"Respond with ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
             f"{BREVITY.get(lang, BREVITY_DEFAULT)}, in character, reacting to what the caller just "
-            f"said. No narration." + purity(lang))
+            f"said. No narration." + purity(lang)
+            + gender_rule(lang, p.get("callee_gender"), p.get("caller_gender")))
 
 
 def purity(lang):
@@ -534,13 +597,29 @@ def main():
 
         def topic_pass(field, key):
             ln = LANG_NAME.get(lang, lang)
-            outs = ask([(TOPIC_SYS, f"Language: {ln}. Answer in {ln}.\n\n{it['p'].get(field,'')}")
-                        for it in items], SP_JUDGE)
-            for it, o in zip(items, outs):
-                t = clean_line(o)
-                # drifted to another language -> keep the original field, which is in-language
-                if lang in NATIVE and t and not re.search(f"[{NATIVE[lang]}]", t):
-                    t = ""
+            eg = TOPIC_EG.get(lang, TOPIC_EG["en"])
+            chk = TOPIC_OK.get(lang)
+
+            def prompt(it, strict=False):
+                extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in " + ln
+                         + " only.") if strict else ""
+                return (TOPIC_SYS,
+                        f"Target language: {ln}. Write the phrase in {ln}.\n"
+                        f"Example of a good answer in {ln}: \"{eg}\"\n{extra}\n\n"
+                        f"{it['p'].get(field,'')}")
+
+            outs = ask([prompt(it) for it in items], SP_JUDGE)
+            got = [clean_line(o) for o in outs]
+            bad = [i for i, t in enumerate(got)
+                   if not t or (chk and not re.search(chk, t, re.I))]
+            if bad:
+                outs2 = ask([prompt(items[i], strict=True) for i in bad], SP_JUDGE)
+                for i, o in zip(bad, outs2):
+                    t2 = clean_line(o)
+                    if t2 and (not chk or re.search(chk, t2, re.I)):
+                        got[i] = t2
+                print(f"[dlg]   {key}: retried {len(bad)} out-of-language topics", flush=True)
+            for it, t in zip(items, got):
                 it["p"][key] = t or it["p"].get(field, "")
 
         topic_pass("initial_event", "_topic")
@@ -615,10 +694,12 @@ def main():
                 for key in ("fraud_turns", "benign_turns"):
                     for i in range(len(it[key])):
                         jobs.append((it, key, i))
-            outs = ask([(EMO_SYS, f"Call:\n{transcript(it[key][:i+1])}") for it, key, i in jobs], SP_JUDGE)
+            outs = ask([((EMO_SYS_CALLER if it[key][i]["speaker"] == "caller" else EMO_SYS),
+                         f"Call:\n{transcript(it[key][:i+1])}") for it, key, i in jobs], SP_JUDGE)
             for (it, key, i), o in zip(jobs, outs):
                 e = str(first_json(o).get("emotion", "")).lower().strip()
-                it[key][i]["emotion"] = e if e in EMOTIONS else "neutral"
+                allowed = CALLER_EMOTIONS if it[key][i]["speaker"] == "caller" else EMOTIONS
+                it[key][i]["emotion"] = e if e in allowed else ("professional" if it[key][i]["speaker"] == "caller" else "neutral")
             print(f"[dlg]   emotions labelled on {len(jobs)} turns", flush=True)
 
         out = os.path.join(args.out_dir, f"{lang}.jsonl")
