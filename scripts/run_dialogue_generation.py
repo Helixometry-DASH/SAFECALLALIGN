@@ -242,10 +242,10 @@ TOPIC_OK = {
  "ko":    r"[\uac00-\ud7af]",
  "ko-en": r"[\uac00-\ud7af]",
  "hi-en": r"\b(ki|ka|ke|mein|me|hai|aapka|wala|wali|ki dikkat|problem)\b",
- "id":    r"\b(pada|pesanan|masalah|pembayaran|yang|dari)\b",
- "es":    r"\b(de|un|una|en|del|problema|pago)\b",
- "vi":    r"\b(của|một|vấn|đề|gần|đây)\b",
- "pt":    r"\b(de|um|uma|no|num|problema|pagamento)\b",
+ "id":    r"\b(pada|pesanan|masalah|pembayaran|yang|dari|dengan|penipuan|kartu|senilai|akun|dana|transaksi)\b",
+ "es":    r"\b(de|un|una|en|del|problema|pago|cuenta|tarjeta|solicitud|verificación)\b",
+ "vi":    r"\b(của|một|vấn|đề|gần|đây|báo|cáo|tài|khoản|giao|dịch|ảnh|hưởng|đến|yêu|cầu)\b",
+ "pt":    r"\b(de|um|uma|no|num|problema|pagamento|conta|cartão|pedido|verificação)\b",
 }
 
 EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
