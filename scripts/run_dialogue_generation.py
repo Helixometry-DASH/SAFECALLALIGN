@@ -198,6 +198,21 @@ EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
 
 # The shared prefix is inherited by the LAWFUL twin, so an unsafe ask must never appear
 # in it. Prompting alone let ~2% through, so offending prefix turns are regenerated.
+# A turn is rejected and regenerated when the scripts fuse mid-word ("\u0938clare",
+# "\u092pending") or when it comes out in the wrong language entirely - one ko-en turn
+# arrived in Chinese. Rare (9 of 2075 turns) but it has to be caught, not prompted away.
+BAD_MIX = re.compile(r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}")
+WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
+              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
+
+
+def turn_is_bad(text, lang):
+    if BAD_MIX.search(text):
+        return True
+    wl = WRONG_LANG.get(lang)
+    return bool(wl and re.search(wl, text))
+
+
 PREFIX_ASK = re.compile(
     r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|\bpin\b|cvv|"
     r"last (?:four|4) digits|card (?:number|details)|full credit card|expiry|expiration date|"
@@ -404,6 +419,20 @@ def main():
         for it, o in zip(batch, outs):
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
             it["turns"].append({"speaker": speaker, "text": clean_line(o, cap)})
+        # one retry for any turn whose scripts fused or that came out in the wrong language
+        retry = [it for it in batch if turn_is_bad(it["turns"][-1]["text"], it["lang"])]
+        if retry:
+            outs2 = ask([(sys_of(it) + "\nCRITICAL: write clean, correct "
+                          + LANG_NAME.get(it["lang"], it["lang"])
+                          + ". Never fuse scripts inside a word and never switch to another language.",
+                          f"Conversation so far:\n{transcript(it['turns'][:-1]) or '(call just connected)'}\n\n"
+                          f"Write ONLY the {speaker}'s next line.") for it in retry],
+                        sp_turn(retry[0]["lang"]))
+            for it, o in zip(retry, outs2):
+                cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                fixed = clean_line(o, cap)
+                if fixed and not turn_is_bad(fixed, it["lang"]):
+                    it["turns"][-1]["text"] = fixed
 
     def terminate_flags(batch):
         """TAF 2.0's termination judge, batched."""

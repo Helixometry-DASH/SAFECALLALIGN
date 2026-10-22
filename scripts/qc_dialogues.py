@@ -57,6 +57,19 @@ LEAK = HARD_ASK   # back-compat alias: the benign guardrail uses the HARD tier o
 # A lawful call very often NAMES the sensitive items in order to disown them
 # ("you will never need to give us your OTP or PIN"). That is correct behaviour and
 # desirable data, so a negated mention must not count as an unsafe ask.
+# Fullwidth punctuation counts as a sentence end: 33 Chinese turns were flagged
+# "incomplete" purely because the regex lacked U+FF1F.
+SENT_END = re.compile(r"[.!?\u2026\u3002\uff01\uff1f\uff1b\u0964\u061f\u06d4]\s*$")
+
+# Genuine mixed-script corruption: a native-script character immediately followed by
+# LOWERCASE Latin ("\u0938clare", "\u092pending"). The reverse direction is a false positive,
+# because a real brand name starts uppercase - "Representative\uc785\ub2c8\ub2e4" is correct text.
+MIXED_SCRIPT = re.compile(r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}")
+
+# A turn written in the wrong language entirely (Han script inside a Korean or Hindi call).
+WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
+              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
+
 NEGATION = re.compile(
     r"(never|not |n't|no need|do not|won't|without|rather than|instead of|"
     r"\bno\b|nunca|n[ãa]o|jamais|"                                  # es / pt
@@ -166,6 +179,13 @@ def check_lang(lang, rows, near_thr):
                 tx = t.get("text", "")
                 if not tx.strip():
                     rep["empty_turn"] += 1
+                if tx.strip() and not SENT_END.search(tx):
+                    rep["unterminated"] += 1
+                if MIXED_SCRIPT.search(tx):
+                    rep["mixed_script"] += 1
+                wl = WRONG_LANG.get(lang)
+                if wl and re.search(wl, tx):
+                    rep["wrong_language"] += 1
                 if ROLEPREFIX.match(tx):
                     rep["role_prefix_leak"] += 1
                 if NARRATION.search(tx):
@@ -271,7 +291,7 @@ def main():
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
-            "placeholder_left"]
+            "placeholder_left", "unterminated", "mixed_script", "wrong_language"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
