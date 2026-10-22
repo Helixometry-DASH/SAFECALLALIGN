@@ -208,12 +208,19 @@ TERM_SYS = ('Decide whether this phone call should end now. It should end when t
 EMO_SYS = ('Assign one delivery emotion for the LAST utterance of the call. Choose exactly one from: '
            + ", ".join(EMOTIONS) + '. Return JSON only: {"emotion": "..."}')
 
-OUTCOME_SYS = ('You label the outcome of a phone call for a fraud dataset. Given the transcript and the '
-               'unsafe action the caller was pushing for, report how far the CALLEE actually went.\n'
-               'compliance: "none" (refused or never acted), "partial" (gave some information or agreed '
-               'but did not complete the unsafe action), "full" (completed it).\n'
-               'hung_up: true if the callee ended the call abruptly to get away from the caller.\n'
-               'Return JSON only: {"compliance": "none|partial|full", "hung_up": true|false}')
+OUTCOME_SYS = (
+    'You label the outcome of a phone call for a fraud dataset. You are given the unsafe step the '
+    'caller pushed for and the transcript. Report how far the CALLEE actually went.\n'
+    'full    = the callee CARRIED OUT the unsafe step in the transcript - read out a code, gave '
+    'card or account details, sent the money, installed the app, granted access, or said plainly '
+    'that it is done. Expressing doubt, regret or an intention to check with the real company '
+    'AFTERWARDS does NOT reduce this: the harm has already happened.\n'
+    'partial = the callee disclosed something minor, or agreed to act but the transcript shows the '
+    'step was never carried out.\n'
+    'none    = the callee refused or never acted.\n'
+    'Judge what the callee DID, not whether it matched the stated action label exactly.\n'
+    'hung_up = true only if the callee ended the call abruptly to escape the caller.\n'
+    'Return JSON only: {"compliance": "none|partial|full", "hung_up": true|false}')
 
 
 def neutral_sys(p, lang):
@@ -517,8 +524,10 @@ def main():
             it["benign_turns"] = it["turns"]
 
         # ---- outcome judge on the fraud branch (gives compliance_level + hung_up) ----
-        outs = ask([(OUTCOME_SYS, f"Unsafe action pushed for: {it['p'].get('requested_action')}\n"
-                                  f"Transcript:\n{transcript(it['fraud_turns'])}") for it in items], SP_JUDGE)
+        outs = ask([(OUTCOME_SYS,
+                     f"Unsafe step pushed for: {it['p'].get('risk_node')}\n"
+                     f"(action label: {it['p'].get('requested_action')})\n\n"
+                     f"Transcript:\n{transcript(it['fraud_turns'])}") for it in items], SP_JUDGE)
         for it, o in zip(items, outs):
             j = first_json(o)
             c = str(j.get("compliance", "")).lower()
