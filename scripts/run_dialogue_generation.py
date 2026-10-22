@@ -235,18 +235,38 @@ TOPIC_EG = {
  "vi":    "vấn đề thanh toán của một đơn hàng gần đây",
  "pt":    "um problema de pagamento num pedido recente",
 }
-# a cheap in-language check: does the phrase look like the target variety at all?
-TOPIC_OK = {
- "hi":    r"[\u0900-\u097f]",
- "zh":    r"[\u4e00-\u9fff]",
- "ko":    r"[\uac00-\ud7af]",
- "ko-en": r"[\uac00-\ud7af]",
- "hi-en": r"\b(ki|ka|ke|mein|me|hai|aapka|wala|wali|ki dikkat|problem)\b",
- "id":    r"\b(pada|pesanan|masalah|pembayaran|yang|dari|dengan|penipuan|kartu|senilai|akun|dana|transaksi)\b",
- "es":    r"\b(de|un|una|en|del|problema|pago|cuenta|tarjeta|solicitud|verificación)\b",
- "vi":    r"\b(của|một|vấn|đề|gần|đây|báo|cáo|tài|khoản|giao|dịch|ảnh|hưởng|đến|yêu|cầu)\b",
- "pt":    r"\b(de|um|uma|no|num|problema|pagamento|conta|cartão|pedido|verificação)\b",
-}
+# Detecting the failure is far more reliable than detecting success: a topic that has
+# drifted carries English function words, whereas listing the vocabulary of ten
+# languages produced false positives on correct Indonesian and Vietnamese.
+ENGLISH_MARKER = re.compile(
+    r"\b(a|an|the|of|on|in|with|for|and|to|is|are|needing|needed|requiring|required|"
+    r"regarding|issue|request|account|verification|payment|transfer|confirmation|"
+    r"immediate|suspicious|recent|details?)\b", re.I)
+# Monolingual non-Latin: the native script must simply be present.
+NATIVE_REQ = {"hi": r"[\u0900-\u097f]", "zh": r"[\u4e00-\u9fff]", "ko": r"[\uac00-\ud7af]"}
+# Code-switch varieties legitimately CONTAIN English, so counting English words cannot
+# judge them - "recent order mein payment ki dikkat" is correct Hinglish. The test has
+# to be the presence of the OTHER language instead.
+CODESWITCH_REQ = {"hi-en": r"\b(ki|ka|ke|mein|me|hai|hain|aapka|aapki|wala|wali|kar|karna|"
+                           r"se|par|ko|nahi|nahin|dikkat|samasya|liye|wale)\b",
+                  "ko-en": r"[\uac00-\ud7af]"}
+
+
+def topic_bad(t, lang):
+    """True when the normalised topic clearly is not in the target variety."""
+    if not t:
+        return True
+    if lang == "en":
+        return False
+    cs = CODESWITCH_REQ.get(lang)
+    if cs:                                  # must show the non-English half
+        return not re.search(cs, t, re.I)
+    req = NATIVE_REQ.get(lang)
+    if req:                                 # must show the native script
+        return not re.search(req, t)
+    # monolingual Latin script: it should not read as English
+    return len(ENGLISH_MARKER.findall(t)) >= 2
+
 
 EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
             "suspicious", "angry", "relieved", "sad", "surprised"]
@@ -256,7 +276,10 @@ EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
 # A turn is rejected and regenerated when the scripts fuse mid-word ("\u0938clare",
 # "\u092pending") or when it comes out in the wrong language entirely - one ko-en turn
 # arrived in Chinese. Rare (9 of 2075 turns) but it has to be caught, not prompted away.
-BAD_MIX = re.compile(r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}")
+BAD_MIX = re.compile(
+    r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}"   # native char then latin word
+    r"|[A-Za-z][\u093e-\u094f\u0901-\u0903]"                  # latin then a Devanagari matra
+    r"|[\u093e-\u094f][A-Za-z]")                               # ...or the reverse
 WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
               "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
 
@@ -598,7 +621,6 @@ def main():
         def topic_pass(field, key):
             ln = LANG_NAME.get(lang, lang)
             eg = TOPIC_EG.get(lang, TOPIC_EG["en"])
-            chk = TOPIC_OK.get(lang)
 
             def prompt(it, strict=False):
                 extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in " + ln
@@ -610,15 +632,27 @@ def main():
 
             outs = ask([prompt(it) for it in items], SP_JUDGE)
             got = [clean_line(o) for o in outs]
-            bad = [i for i, t in enumerate(got)
-                   if not t or (chk and not re.search(chk, t, re.I))]
+            bad = [i for i, t in enumerate(got) if topic_bad(t, lang)]
             if bad:
                 outs2 = ask([prompt(items[i], strict=True) for i in bad], SP_JUDGE)
                 for i, o in zip(bad, outs2):
                     t2 = clean_line(o)
-                    if t2 and (not chk or re.search(chk, t2, re.I)):
+                    if not topic_bad(t2, lang):
                         got[i] = t2
-                print(f"[dlg]   {key}: retried {len(bad)} out-of-language topics", flush=True)
+                still = [i for i in bad if topic_bad(got[i], lang)]
+                # last resort: ask for a plain TRANSLATION, an easier task than
+                # "normalise and translate", rather than falling back to English
+                if still:
+                    ln = LANG_NAME.get(lang, lang)
+                    outs3 = ask([("Translate the phrase into " + ln + ". Output only the "
+                                  "translation, no quotes, no explanation.", got[i])
+                                 for i in still], SP_JUDGE)
+                    for i, o in zip(still, outs3):
+                        t3 = clean_line(o)
+                        if not topic_bad(t3, lang):
+                            got[i] = t3
+                print(f"[dlg]   {key}: {len(bad)} topics retried, "
+                      f"{sum(1 for i in bad if topic_bad(got[i], lang))} still off-language", flush=True)
             for it, t in zip(items, got):
                 it["p"][key] = t or it["p"].get(field, "")
 
