@@ -24,8 +24,15 @@ export SCA_ROOT=/home/girish/Girish/SAFECALLALIGN
 export SCA_ENV=$SCA_ROOT/envs/fraudgen
 export PATH=$SCA_ENV/bin:/home/girish/miniconda3/bin:$PATH
 
-# generation / judge model
-export FRAUD_LLM=Qwen/Qwen2.5-72B-Instruct-AWQ
+# Generation / judge model. Chosen by a three-way bake-off on Hindi and Hinglish
+# (out/bake_*): Qwen3-32B-AWQ gives the natural Devanagari-loanword register
+# (26 loanwords vs 3 for Qwen2.5-72B) AND the concrete detail that makes a scam
+# believable (14 vs 11 specific amounts/deadlines), with 0 role confusion and 0 script
+# fusion, at half the memory. sarvam-m had the most natural vocabulary but no concrete
+# detail at all, produced garbage turns ("actionleer\theta"), looped the victim's line
+# verbatim three times, and never completed a scam.
+export FRAUD_LLM=Qwen/Qwen3-32B-AWQ
+export FRAUD_LLM_PREV=Qwen/Qwen2.5-72B-Instruct-AWQ   # incumbent, kept for comparison
 
 # CUDA toolchain. vLLM ships CUDA 13 as a pip package; without CUDA_HOME, vLLM's
 # bundled deep_gemm fails its `assert cuda_home is not None` and FlashInfer cannot

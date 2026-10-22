@@ -105,6 +105,7 @@ def main():
     ap.add_argument("--repair", action="store_true", help="run the model proofread (needs a GPU)")
     ap.add_argument("--apply", action="store_true", help="write the repaired profiles back")
     ap.add_argument("--max-model-len", type=int, default=4096)
+    ap.add_argument("--tp", type=int, default=1)
     args = ap.parse_args()
 
     llm = tok = sp = None
@@ -113,6 +114,7 @@ def main():
         from transformers import AutoTokenizer
         tok = AutoTokenizer.from_pretrained(MODEL)
         llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
+                  tensor_parallel_size=args.tp,
                   quantization="awq" if "AWQ" in MODEL else None)
         sp = SamplingParams(temperature=0.0, max_tokens=700)
 
@@ -137,13 +139,18 @@ def main():
             prompts = []
             for i in idx:
                 payload = {f: rows[i].get(f) for f in FIELDS}
-                prompts.append(tok.apply_chat_template(
-                    [{"role": "system", "content": REPAIR_SYS.format(ln=ln)},
-                     {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
-                    tokenize=False, add_generation_prompt=True))
+                msgs = [{"role": "system", "content": REPAIR_SYS.format(ln=ln)},
+                        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)}]
+                try:    # Qwen3 / sarvam-m default to thinking mode
+                    prompts.append(tok.apply_chat_template(msgs, tokenize=False,
+                                   add_generation_prompt=True, enable_thinking=False))
+                except TypeError:
+                    prompts.append(tok.apply_chat_template(msgs, tokenize=False,
+                                   add_generation_prompt=True))
             outs = llm.generate(prompts, sp)
             for i, o in zip(idx, outs):
-                m = re.search(r"\{.*\}", o.outputs[0].text, re.DOTALL)
+                txt = re.sub(r"<think>.*?</think>", "", o.outputs[0].text, flags=re.S | re.I)
+                m = re.search(r"\{.*\}", txt, re.DOTALL)
                 if not m:
                     continue
                 try:
