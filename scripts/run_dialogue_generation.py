@@ -57,8 +57,8 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # act), i.e. prefix + ~7 turns, so the cap must leave room while staying inside 90 s.
 # CJK carries more speech time per character, so those languages get fewer turns.
 CAP_TURNS = (11, 14)
-CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 12)}
-CHAR_CAP = {"zh": 42, "ko": 42, "ko-en": 48}        # CJK: characters
+CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
+CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40}        # CJK: characters
 CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
 BREVITY_DEFAULT = "at most 15 words"
@@ -421,7 +421,9 @@ def main():
         paces = [["slow", "moderate", "fast"][i % 3] for i in range(n)]
         resists = [["compliant", "skeptical", "resistant"][i % 3] for i in range(n)]
         cap_rng = CAP_TURNS_BY_LANG.get(lang, CAP_TURNS)
-        targets = [OUTCOME_MIX[i % len(OUTCOME_MIX)] for i in range(n)]
+        # Proportional, not modulo: OUTCOME_MIX is 20 long, so `i % len(...)` for n=10
+        # only ever reached the leading "full" block and every pair came out "full".
+        targets = [OUTCOME_MIX[(i * len(OUTCOME_MIX)) // n] for i in range(n)]
         rng.shuffle(paces); rng.shuffle(resists); rng.shuffle(targets)
         items, seen = [], collections.Counter()
         for idx, p in enumerate(profs):
@@ -434,7 +436,11 @@ def main():
             base = p.get("profile_id") or f"{lang}_{len(items):05d}"
             seen[base] += 1
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
-                          "fraud_cap": max(rng.randint(*cap_rng), pre + MIN_CONT),
+                          # even -> last turn is the CALLEE, so the act/confirmation lands.
+                          # Without this the call could stop on "please enter your PIN now"
+                          # and the transcript held no completed act for the judge to see.
+                          "fraud_cap": (lambda c: c if c % 2 == 0 else c + 1)(
+                              max(rng.randint(*cap_rng), pre + MIN_CONT)),
                           "benign_cap": max(rng.randint(*cap_rng), pre + MIN_CONT),
                           "outcome_target": target,
                           "pair_id": base if seen[base] == 1 else f"{base}_d{seen[base]}", "turns": []})
