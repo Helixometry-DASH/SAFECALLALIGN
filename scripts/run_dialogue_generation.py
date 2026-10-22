@@ -61,7 +61,24 @@ CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
 CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40}        # CJK: characters
 CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
+# The hi vs hi-en and ko vs ko-en contrast is a core property of the dataset, so a
+# MONOLINGUAL language must not drift into English. Real organisation names are proper
+# nouns and stay as they are; everything else is written in the language.
+MONOLINGUAL = {"hi", "zh", "ko", "id", "es", "vi", "pt"}
+PURITY = ("Write ENTIRELY in {ln}. Do not mix in English words or Latin script, with one "
+          "exception: a real organisation's name (a bank, agency, courier, app) stays as it "
+          "is normally written. Everything else - account, code, verification, transfer, "
+          "password - must be the {ln} word. Never write a note, label or explanation.")
 BREVITY_DEFAULT = "at most 15 words"
+
+# Token budget per utterance, scaled by script. Measured on Qwen2.5's tokenizer:
+# Devanagari costs 0.74 tokens/char against Latin's 0.24, so one flat max_tokens=48
+# cut 66% of Hindi turns off mid-generation - producing corrupted part-Latin words
+# ("रवि शARMA", "हस्तकshan") and leaked meta-text, which is what looked like English
+# loanwords. The cap on FINAL length stays CHAR_CAP; this only gives the model room
+# to finish its sentence inside that cap.
+MAX_TOK = {"hi": 150, "hi-en": 150, "zh": 110, "ko": 120, "ko-en": 120}
+MAX_TOK_DEFAULT = 60
 MIN_CONT = 4            # a branch runs at least this many turns past the fork before it may end
 # TAF 2.0 does NOT generate its opening turn - _opening() is a hard template:
 #   first = f"您好，这里是{caller_role}，我们想和您确认一下{event}。"
@@ -234,7 +251,8 @@ def neutral_sys(p, lang):
             f"Give any number, reference or amount in full, never as a placeholder like [PHONE NUMBER].\n"
             f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
             f"install or action. Do NOT close, summarise or say goodbye; the matter stays OPEN. "
-            f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}. No narration.")
+            f"Write ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
+            f"{BREVITY.get(lang, BREVITY_DEFAULT)}. No narration." + purity(lang))
 
 
 def stage_intent(ladder, turn_idx, fork):
@@ -259,7 +277,7 @@ def fraud_sys(p, lang):
             f"a different channel, or a different ask.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one sentence where possible. Stay in character; no narration.")
+            f"one COMPLETE sentence. Stay in character; no narration." + purity(lang))
 
 
 def legit_sys(p, lang):
@@ -276,7 +294,7 @@ def legit_sys(p, lang):
             f"placeholder.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one sentence where possible. No narration.")
+            f"one COMPLETE sentence. No narration." + purity(lang))
 
 
 def victim_sys(p, lang, resistance):
@@ -288,8 +306,14 @@ def victim_sys(p, lang, resistance):
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
-            f"Respond with ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"in character, reacting to what the caller just said. No narration.")
+            f"Respond with ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
+            f"{BREVITY.get(lang, BREVITY_DEFAULT)}, in character, reacting to what the caller just "
+            f"said. No narration." + purity(lang))
+
+
+def purity(lang):
+    ln = LANG_NAME.get(lang, lang)
+    return ("\n" + PURITY.format(ln=ln)) if lang in MONOLINGUAL else ""
 
 
 def transcript(turns):
@@ -306,10 +330,20 @@ def clean_line(t, cap=220):
     t = t.replace("**", " ")
     t = re.sub(r'\s{2,}', ' ', t).strip().strip('*').strip()
     t = t.split("\n")[0].strip()
+    # models sometimes append an explanation; it is not speech
+    t = re.split(r"\s*\(?(?:Note|NOTE|Translation|Explanation)\s*[:：]", t)[0].strip()
     if len(t) > cap:
         cut = t[:cap]
-        m = max(cut.rfind(x) for x in ('. ', '。', '! ', '? ', '؟', '।'))
-        t = cut[:m + 1].strip() if m > cap * 0.45 else cut.rstrip()
+        m = max(cut.rfind(x) for x in ('. ', '。', '! ', '? ', '।', '؟', '۔'))
+        if m > cap * 0.40:
+            t = cut[:m + 1].strip()
+        else:
+            # no sentence boundary in range: back off to a word boundary and close the
+            # sentence properly rather than leaving a severed word ("रवि शARMA")
+            sp = cut.rfind(" ")
+            t = (cut[:sp] if sp > cap * 0.40 else cut).rstrip(" ,;:-")
+            if t and t[-1] not in ".。!?।؟۔":
+                t += "।" if re.search(r"[\u0900-\u097f]", t) else ("。" if re.search(r"[\u4e00-\u9fff]", t) else ".")
     return t
 
 
@@ -344,8 +378,13 @@ def main():
     tok = AutoTokenizer.from_pretrained(MODEL)
     llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
               quantization="awq" if "AWQ" in MODEL else None)
-    SP_TURN = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=48,
-                             repetition_penalty=1.05, frequency_penalty=0.3, presence_penalty=0.3)
+    def sp_turn(lang):
+        return SamplingParams(temperature=1.0, top_p=0.95,
+                              max_tokens=MAX_TOK.get(lang, MAX_TOK_DEFAULT),
+                              repetition_penalty=1.05, frequency_penalty=0.3,
+                              presence_penalty=0.3)
+
+    SP_TURN = sp_turn("en")   # replaced per language in the loop below
     SP_JUDGE = SamplingParams(temperature=0.0, max_tokens=40)
 
     def ask(pairs, sp):
@@ -360,7 +399,8 @@ def main():
         if not batch:
             return
         outs = ask([(sys_of(it), f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
-                                 f"Write ONLY the {speaker}'s next line.") for it in batch], SP_TURN)
+                                 f"Write ONLY the {speaker}'s next line.") for it in batch],
+                   sp_turn(batch[0]["lang"]))
         for it, o in zip(batch, outs):
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
             it["turns"].append({"speaker": speaker, "text": clean_line(o, cap)})
@@ -413,6 +453,7 @@ def main():
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
     for lang in args.langs:
+        SP_TURN = sp_turn(lang)
         pf = os.path.join(HERE, "out", "profiles", f"{lang}.jsonl")
         if not os.path.exists(pf):
             print(f"[dlg] {lang}: no profiles, skip"); continue
