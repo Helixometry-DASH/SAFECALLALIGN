@@ -1,0 +1,72 @@
+{
+ "en": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ },
+ "hi": {
+  "n": 2145,
+  "flagged": 21,
+  "deterministic_fields": 2,
+  "model_repaired": 0,
+  "still_flagged": 20
+ },
+ "hi-en": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ },
+ "zh": {
+  "n": 2145,
+  "flagged": 7,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 7
+ },
+ "ko": {
+  "n": 2145,
+  "flagged": 1,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 1
+ },
+ "ko-en": {
+  "n": 2145,
+  "flagged": 1,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 1
+ },
+ "id": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ },
+ "es": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ },
+ "vi": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ },
+ "pt": {
+  "n": 2145,
+  "flagged": 0,
+  "deterministic_fields": 0,
+  "model_repaired": 0,
+  "still_flagged": 0
+ }
+}
