@@ -56,7 +56,7 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # The full arc needs four victim stages past the fork (cautious -> refuse -> relent ->
 # act), i.e. prefix + ~7 turns, so the cap must leave room while staying inside 90 s.
 # CJK carries more speech time per character, so those languages get fewer turns.
-CAP_TURNS = (12, 15)
+CAP_TURNS = (11, 14)   # v10 value; 12-15 lengthened English calls 56s -> 60s
 CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
 CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40}        # CJK: characters
 CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
@@ -78,7 +78,10 @@ BREVITY_DEFAULT = "at most 15 words"
 # loanwords. The cap on FINAL length stays CHAR_CAP; this only gives the model room
 # to finish its sentence inside that cap.
 MAX_TOK = {"hi": 150, "hi-en": 150, "zh": 110, "ko": 120, "ko-en": 120}
-MAX_TOK_DEFAULT = 60
+MAX_TOK_DEFAULT = 48   # v10/v11 value - English was never truncating (1% unterminated),
+                       # so the Hindi fix must not raise it. RULE: a per-language defect
+                       # gets a per-language fix; never move a default that a healthy
+                       # language depends on.
 MIN_CONT = 4            # a branch runs at least this many turns past the fork before it may end
 # TAF 2.0 does NOT generate its opening turn - _opening() is a hard template:
 #   first = f"您好，这里是{caller_role}，我们想和您确认一下{event}。"
