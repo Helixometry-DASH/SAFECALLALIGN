@@ -24,6 +24,7 @@ ORDER = ["en", "hi", "hi-en", "zh", "ko", "ko-en", "id", "es", "vi", "pt"]
 CJK = {"zh", "ko", "ko-en"}
 LOCK = threading.Lock()
 DATA = {"languages": [], "samples": {}}
+VERSION = ""   # which dialogue set is being served
 OUT = os.path.join(HERE, "out", "feedback", "responses.jsonl")
 
 
@@ -88,7 +89,7 @@ class H(BaseHTTPRequestHandler):
             page = open(os.path.join(HERE, "webapp", "index.html"), encoding="utf-8").read()
             return self._send(200, page, "text/html; charset=utf-8")
         if self.path == "/api/data":
-            return self._send(200, json.dumps(DATA, ensure_ascii=False))
+            return self._send(200, json.dumps(dict(DATA, version=VERSION), ensure_ascii=False))
         if self.path == "/api/stats":
             n = 0
             if os.path.exists(OUT):
@@ -119,6 +120,9 @@ class H(BaseHTTPRequestHandler):
         for k in ("problem", "good", "other", "pair_id", "language", "session", "knows"):
             if isinstance(rec.get(k), str):
                 rec[k] = rec[k][:4000]
+        # tag every response with the dataset it rated, or feedback on different
+        # generations becomes indistinguishable in the same file
+        rec["data_version"] = VERSION
         rec["received_at"] = datetime.datetime.now(datetime.timezone.utc).isoformat()
         with LOCK:
             with open(OUT, "a", encoding="utf-8") as f:
@@ -136,11 +140,13 @@ def main():
     ap.add_argument("--data", default="out/dialogues_v11")
     ap.add_argument("--per-lang", type=int, default=10)
     a = ap.parse_args()
-    global DATA
+    global DATA, VERSION
     DATA = load(a.data, a.per_lang)
+    VERSION = os.path.basename(a.data.rstrip("/"))
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     total = sum(len(v) for v in DATA["samples"].values())
-    print("[web] %d languages, %d samples from %s" % (len(DATA["languages"]), total, a.data), flush=True)
+    print("[web] %d languages, %d samples from %s (version=%s)"
+          % (len(DATA["languages"]), total, a.data, VERSION), flush=True)
     print("[web] responses -> %s" % OUT, flush=True)
     print("[web] listening on http://%s:%d" % (a.host, a.port), flush=True)
     ThreadingHTTPServer((a.host, a.port), H).serve_forever()
