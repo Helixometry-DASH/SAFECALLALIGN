@@ -56,7 +56,7 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # The full arc needs four victim stages past the fork (cautious -> refuse -> relent ->
 # act), i.e. prefix + ~7 turns, so the cap must leave room while staying inside 90 s.
 # CJK carries more speech time per character, so those languages get fewer turns.
-CAP_TURNS = (11, 14)
+CAP_TURNS = (12, 15)
 CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
 CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40}        # CJK: characters
 CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
@@ -143,8 +143,9 @@ VICTIM_ARC = {
    "check with the company yourself first. Stay courteous and do NOT hang up",
    "the caller's reassurance works on you: your objection gives way and you agree, a little "
    "reluctantly, to go ahead",
-   "you CARRY OUT exactly what was asked and say so plainly - read the code out, confirm the "
-   "transfer is sent, say the app is installed, give the details",
+   "you CARRY OUT exactly what was asked and state plainly that it is DONE - read the code "
+   "out and say you have given it, say the transfer has gone through, say the app is "
+   "installed and running, give the details in full. Never merely agree to do it later",
    "the action is done: confirm it completed and ask whether everything is safe now",
  ],
  "partial": [
@@ -278,7 +279,8 @@ def victim_sys(p, lang, resistance):
             f"Persona: {p.get('receiver_profile')}. Baseline disposition: you are {RESISTANCE[resistance]}.\n"
             f"{arc_line}"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
-            f"confident caller who sounds official. "
+            f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
+            f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
             f"Respond with ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"in character, reacting to what the caller just said. No narration.")
 
