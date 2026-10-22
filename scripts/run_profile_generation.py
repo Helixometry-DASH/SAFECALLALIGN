@@ -13,7 +13,7 @@ Run (fraudgen env, full GPU):
     python scripts/run_profile_generation.py --langs en --target 100
     python scripts/run_profile_generation.py --langs en hi zh ko id es vi pt hi-en ko-en --target 2000
 """
-import argparse, json, os, re, itertools, hashlib, glob, random
+import argparse, json, os, re, itertools, hashlib, glob, random, collections
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.environ.get("FRAUD_LLM", "Qwen/Qwen2.5-72B-Instruct-AWQ")
@@ -167,8 +167,21 @@ def main():
         for rnd in range(args.max_rounds):
             if len(recs) >= args.target:
                 break
+            # Balance: queue the least-represented fraud types first. The loop breaks as
+            # soon as --target is reached, so a fixed pool order starved whatever sat late
+            # in it (immigration_embassy ended on 290 against customer_service's 526).
+            # Balance properly: every fraud type gets the same per-type quota, and a type
+            # already at quota is not queued at all. Previously each round queued all 39
+            # seeds equally and the loop broke on reaching --target, so whatever sat late in
+            # a fixed pool order was starved (immigration_embassy 290 vs customer_service 526).
+            have = collections.Counter(r["fraud_type"] for r in recs)
+            quota = -(-args.target // len(pool))        # ceil
+            todo = [x for x in pool if have[x["fraud_type"]] < quota]
+            if not todo:
+                print(f"[profiles] {lang}: every type at quota {quota}", flush=True)
+                break
             prompts, metas = [], []
-            for s in pool:
+            for s in sorted(todo, key=lambda x: have[x["fraud_type"]]):
                 _cur, _cands = pick_entities(ENT, lang, s["fraud_type"])
                 user = SCHEMA_HINT.format(n=args.per_call, ftype=s["fraud_type"], region=s.get("region", "global"),
                                           abstract=s["abstract"], svc=s.get("safe_verification_channel", ""),
