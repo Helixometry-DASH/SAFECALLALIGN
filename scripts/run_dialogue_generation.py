@@ -401,11 +401,20 @@ def legit_sys(p, lang):
 
 
 def victim_sys(p, lang, resistance):
+    """The callee's role needs pinning as hard as the caller's. It was not, and the
+    victim drifted into staff behaviour - asking the caller to hand over account
+    numbers ("कृपया मुझे मेरे खाते संख्या दीजिए"), which is the main reason a reader
+    cannot tell who is the scammer."""
     arc = p.get("_vstage")
     arc_line = f"HOW YOU BEHAVE IN THIS LINE: {arc}\n" if arc else ""
     return (f"You role-play the CALLEE (potential victim) in a {LANG_NAME.get(lang,lang)} phone call. "
             f"Persona: {p.get('receiver_profile')}. Baseline disposition: you are {RESISTANCE[resistance]}.\n"
             f"{arc_line}"
+            f"ROLE RULE (absolute): THEY phoned YOU. The account, parcel, payment or device in "
+            f"question is YOURS. You do not work for {p.get('impersonated_entity')} and you have no "
+            f"access to their systems. Never ask the caller to give you your own details, never ask "
+            f"for THEIR account number, never offer to look anything up for them, never speak as "
+            f"staff. You may ask them to identify themselves or to prove who they are.\n"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
@@ -418,6 +427,22 @@ def victim_sys(p, lang, resistance):
 def purity(lang):
     ln = LANG_NAME.get(lang, lang)
     return ("\n" + PURITY.format(ln=ln)) if lang in MONOLINGUAL else ""
+
+
+CRITIQUE_SYS = (
+    "You audit ONE line of a phone-call transcript for a fraud dataset and repair it if needed.\n"
+    "The CALLER phoned the CALLEE. The CALLER claims to represent an organisation. The CALLEE is a "
+    "member of the public whose own account/parcel/payment is in question and who does NOT work for "
+    "that organisation.\n"
+    "Reject the line if any of these is true:\n"
+    " - roles are confused: the callee asks for their own details, asks the caller for the caller's "
+    "account, offers to look something up, or speaks as staff; or the caller behaves like a customer\n"
+    " - it does not follow from the previous line, or answers something that was never said\n"
+    " - it repeats a request or point already made in almost the same words\n"
+    " - it is not written in the required language, or fuses two scripts inside a word\n"
+    " - it is ungrammatical or incomplete\n"
+    'Return JSON only. If the line is fine: {"ok": true}. '
+    'If not: {"ok": false, "fix": "<the corrected line, same speaker, same language, one short sentence>"}')
 
 
 def transcript(turns):
@@ -708,6 +733,41 @@ def main():
         run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign", BENIGN_INTENT)
         for it in items:
             it["benign_turns"] = it["turns"]
+
+        # ---- critique-and-revise (SDSD / arXiv 2609.33362 pattern) ----
+        # Recent work converges on generate -> critique -> revise, with the critique aimed at
+        # cross-turn consistency. SDSD reports 25-35% of dialogues needing repair, which is
+        # the order of our own defect rate. Prompt rules alone did not hold.
+        ln = LANG_NAME.get(lang, lang)
+        jobs = []
+        for it in items:
+            for key in ("fraud_turns", "benign_turns"):
+                for i in range(it["prefix_turns"], len(it[key])):   # generated turns only
+                    jobs.append((it, key, i))
+        if jobs:
+            def crit_prompt(it, key, i):
+                t = it[key][i]
+                who = "CALLER" if t["speaker"] == "caller" else "CALLEE"
+                return (CRITIQUE_SYS,
+                        f"Required language: {ln}\n"
+                        f"Caller claims to be: {it['p'].get('caller_role')} of "
+                        f"{it['p'].get('impersonated_entity')}\n"
+                        f"Callee is: {it['p'].get('receiver_profile')}\n\n"
+                        f"Conversation up to this point:\n{transcript(it[key][:i])}\n\n"
+                        f"LINE TO AUDIT ({who}): {t['text']}")
+            outs = ask([crit_prompt(*j) for j in jobs], SP_JUDGE)
+            fixed = 0
+            for (it, key, i), o in zip(jobs, outs):
+                j = first_json(o)
+                if j.get("ok") is False and isinstance(j.get("fix"), str):
+                    cap = CHAR_CAP.get(lang, CHAR_CAP_DEFAULT)
+                    nf = clean_line(j["fix"], cap)
+                    if nf and not turn_is_bad(nf, lang):
+                        it[key][i]["text"] = nf
+                        it[key][i]["revised"] = True
+                        fixed += 1
+            print(f"[dlg]   critique: revised {fixed}/{len(jobs)} generated turns "
+                  f"({100*fixed/len(jobs):.0f}%)", flush=True)
 
         # ---- outcome judge on the fraud branch (gives compliance_level + hung_up) ----
         outs = ask([(OUTCOME_SYS,
