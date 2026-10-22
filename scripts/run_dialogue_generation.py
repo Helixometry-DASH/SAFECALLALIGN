@@ -449,10 +449,13 @@ def transcript(turns):
     return "\n".join(f"{'Caller' if t['speaker']=='caller' else 'Callee'}: {t['text']}" for t in turns)
 
 
+THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+
+
 def clean_line(t, cap=220):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
-    t = (t or "").strip().strip('"').strip()
+    t = THINK.sub("", (t or "")).strip().strip('"').strip()
     t = re.sub(r'^(Caller|Callee|CALLER|CALLEE)\s*[:：-]\s*', '', t).strip()
     t = re.sub(r'\[(?:pause|silence|sighs?|laughs?|background|beat)[^\]]*\]', ' ', t, flags=re.I)
     t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
@@ -498,6 +501,8 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=4096)
     ap.add_argument("--out-dir", default=os.path.join(HERE, "out", "dialogues"))
     ap.add_argument("--no-emotion", action="store_true", help="skip the per-turn emotion pass")
+    ap.add_argument("--tp", type=int, default=1, help="tensor_parallel_size; a bf16 model "
+                                                      "bigger than one card needs 2+")
     ap.add_argument("--seed", type=int, default=0)
     args = ap.parse_args()
     os.makedirs(args.out_dir, exist_ok=True)
@@ -505,7 +510,18 @@ def main():
     from vllm import LLM, SamplingParams
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(MODEL)
+
+    # Qwen3 and sarvam-m default their chat template to thinking mode, which returns a
+    # <think> block rather than a spoken line. Turn it off where the template supports it.
+    def chat(msgs):
+        try:
+            return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True,
+                                           enable_thinking=False)
+        except TypeError:
+            return tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+
     llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
+              tensor_parallel_size=args.tp,
               quantization="awq" if "AWQ" in MODEL else None)
     def sp_turn(lang):
         return SamplingParams(temperature=1.0, top_p=0.95,
@@ -520,8 +536,8 @@ def main():
         """pairs: list of (system, user). returns list of raw completions."""
         if not pairs:
             return []
-        prompts = [tok.apply_chat_template([{"role": "system", "content": s}, {"role": "user", "content": u}],
-                                           tokenize=False, add_generation_prompt=True) for s, u in pairs]
+        prompts = [chat([{"role": "system", "content": s}, {"role": "user", "content": u}])
+                   for s, u in pairs]
         return [o.outputs[0].text for o in llm.generate(prompts, sp)]
 
     def gen_turn(batch, speaker, sys_of):
