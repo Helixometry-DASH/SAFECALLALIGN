@@ -193,9 +193,11 @@ def check_lang(lang, rows, near_thr):
         # the label-defining behaviours
         if f.get("compliance_level") != "full":
             rep["fraud_not_completed"] += 1
-        # the dialogue invented a different unsafe step than the profile specified, which
-        # breaks the requested_action label. 48 of 100 on v18.
-        if f.get("matched_intended") is False:
+        # the victim completed an unsafe action, but not the one the profile specified,
+        # which breaks the requested_action label. Counted only on completed calls: a call
+        # where nothing was done has no action to match, and including those read as 42%
+        # drift on v20 when the true substitution rate among its 47 completed calls was 0.
+        if f.get("matched_intended") is False and f.get("compliance_level") == "full":
             rep["action_drift"] += 1
         # a judge that failed to parse silently scores "none"; surface it
         if f.get("judge_parsed") is False:

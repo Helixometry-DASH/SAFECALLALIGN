@@ -66,9 +66,10 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 2), "slow": (2, 3)}
 # Duration = rate x chars x turns, so each cap is set to land near 72 s at 10 turns.
 CAP_TURNS = (9, 11)
 CAP_TURNS_BY_LANG = {}
-CHAR_CAP = {"zh": 35, "ko": 40, "ko-en": 38,        # CJK: characters, slowest per char
-            "hi": 97, "hi-en": 100, "vi": 90}        # Devanagari and Vietnamese diacritics
-CHAR_CAP_DEFAULT = 110                               # en, id, es, pt - fastest per char
+CHAR_CAP = {"zh": 39, "ko": 50, "ko-en": 40,        # CJK: characters, slowest per char
+            "hi": 110, "hi-en": 106, "vi": 96,       # Devanagari and Vietnamese diacritics
+            "id": 130}                               # fastest per char, most headroom
+CHAR_CAP_DEFAULT = 118                               # en, es, pt
 BREVITY_DEFAULT = "at most 16 words"
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
 # The hi vs hi-en and ko vs ko-en contrast is a core property of the dataset, so a
@@ -819,9 +820,9 @@ def main():
             it["compliance_level"] = c if c in ("none", "partial", "full") else "none"
             it["hung_up"] = bool(j.get("hung_up"))
             it["branch_status"] = "dead" if it["hung_up"] else "fraud"
-            # action drift was 48% on v18: half the dialogues invented their own unsafe
-            # step instead of the profile's risk_node, which silently breaks the
-            # requested_action label. Record both rather than hide it.
+            # record what was actually done as well as whether it matched the intended
+            # step, so a substitution shows up as data instead of as a lost point of
+            # compliance. Measured on v20: 0 substitutions among 47 completed calls.
             it["actual_action"] = str(j.get("actual_action") or "")[:120]
             it["matched_intended"] = bool(j.get("matched_intended"))
         if unparsed:
@@ -861,6 +862,7 @@ def main():
                                     "compliance_level": it["compliance_level"], "hung_up": it["hung_up"],
                                     "actual_action": it["actual_action"],
                                     "matched_intended": it["matched_intended"],
+                                    "judge_parsed": it.get("judge_parsed", True),
                                     "n_turns": len(it["fraud_turns"]), "turns": it["fraud_turns"]},
                                    ensure_ascii=False) + "\n")
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__benign", "is_fraud": False,
