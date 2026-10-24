@@ -41,6 +41,21 @@ export CUDA_HOME="$(ls -d "$SCA_ENV"/lib/python*/site-packages/nvidia/cu13 2>/de
 export CUDA_PATH="$CUDA_HOME"
 export PATH="$CUDA_HOME/bin:$PATH"
 
+# The pip CUDA wheel is incomplete for anything that COMPILES at runtime. FlashInfer
+# JIT-builds an XQA kernel for gpt-oss's sliding-window attention and the link fails with
+# "/usr/bin/ld: cannot find -lcudart", because the wheel ships lib/libcudart.so.13 while
+# the linker wants an unversioned libcudart.so under lib64/. Create both once.
+if [ -n "$CUDA_HOME" ] && [ ! -e "$CUDA_HOME/lib64" ]; then
+  ln -s lib "$CUDA_HOME/lib64" 2>/dev/null
+  ( cd "$CUDA_HOME/lib" || exit 0
+    for b in cudart nvrtc cublas cublasLt; do
+      [ -e "lib$b.so" ] || { v=$(ls lib$b.so.* 2>/dev/null | head -1); [ -n "$v" ] && ln -s "$v" "lib$b.so"; }
+    done
+    [ -e libcuda.so ] || [ ! -e /usr/lib/x86_64-linux-gnu/libcuda.so.1 ] || \
+      ln -s /usr/lib/x86_64-linux-gnu/libcuda.so.1 libcuda.so ) 2>/dev/null
+fi
+export LIBRARY_PATH="$CUDA_HOME/lib64:${LIBRARY_PATH:-}"
+
 # Skip FlashInfer's sampler: it JIT-compiles at every engine start-up (slow, fragile).
 # vLLM's native sampler is used instead. Drop this line to try the FlashInfer path.
 export VLLM_USE_FLASHINFER_SAMPLER=0
