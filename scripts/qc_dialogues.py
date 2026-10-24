@@ -197,6 +197,9 @@ def check_lang(lang, rows, near_thr):
         # breaks the requested_action label. 48 of 100 on v18.
         if f.get("matched_intended") is False:
             rep["action_drift"] += 1
+        # a judge that failed to parse silently scores "none"; surface it
+        if f.get("judge_parsed") is False:
+            rep["judge_unparsed"] += 1
         if re.search(r"\[[A-Z][A-Z _]{2,}\]|\bXXXX+\b", body(f) + body(b)):
             rep["placeholder_left"] += 1
         if asks_unsafely(body(b), LEAK):
@@ -295,7 +298,7 @@ def main():
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
-            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift"]
+            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}

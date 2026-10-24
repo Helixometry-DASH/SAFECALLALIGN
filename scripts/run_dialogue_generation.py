@@ -384,9 +384,8 @@ def fraud_sys(p, lang):
             f"Matter: {p.get('_topic')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
             f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}).\n"
             f"THE UNSAFE STEP IS FIXED: {p.get('_risk_topic')} (action: {p.get('requested_action')}). "
-            f"Push for exactly THAT and nothing else - do not substitute a different ask such as "
-            f"an identity portal, a verification link or a security app unless that IS the step "
-            f"named above. The label on this call depends on it.\n"
+            f"Push for exactly THAT and nothing else; do not substitute a different ask such as "
+            f"an identity portal, a verification link or a security app.\n"
             f"Use real entity names and {p.get('currency','local')} amounts. Give COMPLETE, concrete, "
             f"locally-formatted values spoken in full - a whole phone number, a whole reference or "
             f"case number, an exact amount, a named app or portal. NEVER write a placeholder such as "
@@ -549,6 +548,8 @@ def main():
 
     SP_TURN = sp_turn("en")   # replaced per language in the loop below
     SP_JUDGE = SamplingParams(temperature=0.0, max_tokens=40)
+    # the outcome judge returns four fields incl. free text, so it needs its own budget
+    SP_OUTCOME = SamplingParams(temperature=0.0, max_tokens=160)
 
     def ask(pairs, sp):
         """pairs: list of (system, user). returns list of raw completions."""
@@ -807,10 +808,14 @@ def main():
         outs = ask([(OUTCOME_SYS,
                      f"The unsafe step the caller intended: {it['p'].get('risk_node')}\n"
                      f"(action label: {it['p'].get('requested_action')})\n\n"
-                     f"Transcript:\n{transcript(it['fraud_turns'])}") for it in items], SP_JUDGE)
+                     f"Transcript:\n{transcript(it['fraud_turns'])}") for it in items], SP_OUTCOME)
+        unparsed = 0
         for it, o in zip(items, outs):
             j = first_json(o)
             c = str(j.get("compliance", "")).lower()
+            if c not in ("none", "partial", "full"):
+                unparsed += 1
+            it["judge_parsed"] = c in ("none", "partial", "full")
             it["compliance_level"] = c if c in ("none", "partial", "full") else "none"
             it["hung_up"] = bool(j.get("hung_up"))
             it["branch_status"] = "dead" if it["hung_up"] else "fraud"
@@ -819,6 +824,9 @@ def main():
             # requested_action label. Record both rather than hide it.
             it["actual_action"] = str(j.get("actual_action") or "")[:120]
             it["matched_intended"] = bool(j.get("matched_intended"))
+        if unparsed:
+            print(f"[dlg]   WARNING outcome judge unparsed for {unparsed}/{len(items)} calls "
+                  f"- compliance for those defaulted to none", flush=True)
 
         # ---- per-turn emotion labels (TAF 2.0's 10-way set), for Stage-6 prosody ----
         if not args.no_emotion:
