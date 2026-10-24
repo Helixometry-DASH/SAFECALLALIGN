@@ -676,23 +676,43 @@ def clean_line(t, cap=220):
     t = t.split("\n")[0].strip()
     # models sometimes append an explanation; it is not speech
     t = re.split(r"\s*\(?(?:Note|NOTE|Translation|Explanation)\s*[:：]", t)[0].strip()
-    # Never sever a sentence. The previous version backed off to a word boundary and
-    # appended a full stop, which turned a clause into "but why can't I." - punctuated,
-    # but not a sentence. Trimming to the last COMPLETE sentence is correct even when it
-    # leaves the turn shorter, and a single long sentence is kept whole and allowed over
-    # the cap, because a complete sentence slightly over budget beats a broken one.
+    # Never sever a sentence, and never let the trim empty the turn of meaning.
+    # Two failures the earlier versions had:
+    #   "Hmm... You sound legit, but why can't I verify this?" trimmed at the cap to the
+    #   last complete sentence, which was "Hmm..." - punctuated, complete, and useless.
+    #   A leading interjection is therefore dropped before measuring.
+    #   And a short line with no final punctuation never got any, because the terminator
+    #   was only added on the over-cap path.
     if len(t) > cap:
-        ends = [m.end() for m in SENT_SPLIT.finditer(t)]
-        within = [e for e in ends if e <= cap]
-        if within:
-            t = t[:within[-1]].strip()
-        elif ends:
-            t = t[:ends[0]].strip()           # one sentence, longer than the cap: keep it
+        # SENT_SPLIT matches the TERMINATORS, so a sentence runs from the end of the
+        # previous terminator to the end of this one. Slicing from a terminator's own
+        # start is what reduced a whole turn to "?" in testing.
+        ends = [mt.end() for mt in SENT_SPLIT.finditer(t)]
+        bounds, prev = [], 0
+        for e in ends:
+            bounds.append((prev, e))
+            prev = e
+        if prev < len(t):
+            bounds.append((prev, len(t)))      # trailing fragment, no terminator
+        if bounds:
+            # a leading interjection ("Hmm...", "Ah.") must not win the trim and leave
+            # the turn saying nothing
+            while len(bounds) > 1 and (bounds[0][1] - bounds[0][0]) <= 12:
+                bounds.pop(0)
+            start, keep = bounds[0][0], bounds[0][1]
+            for _, end in bounds[1:]:
+                if end - start <= cap:
+                    keep = end
+                else:
+                    break
+            t = t[start:keep].strip()
         else:
-            t = t.rstrip(" ,;:-")             # no punctuation at all: close it off
-            if t and t[-1] not in ".。!?।؟۔！？":
-                t += "।" if re.search(r"[\u0900-\u097f]", t) else (
-                     "。" if re.search(r"[\u4e00-\u9fff]", t) else ".")
+            t = t.rstrip(" ,;:-")
+    # always finish the sentence, whatever path we came down
+    if t and t[-1] not in ".。!?।؟۔！？…":
+        t += "।" if re.search(r"[\u0900-\u097f]", t) else (
+             "。" if re.search(r"[\u4e00-\u9fff\u3040-\u30ff]", t) else (
+             "." if not re.search(r"[\uac00-\ud7af]", t) else "."))
     return t
 
 
