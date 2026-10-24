@@ -73,7 +73,10 @@ PREFIX_BY_PACE = {"fast": (4, 4), "moderate": (4, 4), "slow": (4, 4)}
 # because that rate varies more than fourfold - zh 0.234 against id 0.061 - so one global
 # cap cannot hold any budget. Each is sized to land near 125s at 15 turns.
 CAP_TURNS = (14, 16)
-CAP_TURNS_BY_LANG = {}
+# hi-en and ko-en write long: at 16 turns they reached 150s and 137s against a 130s
+# allowance, while the other eight languages stayed under 125s. The arc needs a 4-turn
+# prefix plus five two-turn stages, so 14 is the floor - these two are pinned there.
+CAP_TURNS_BY_LANG = {"hi-en": (14, 14), "ko-en": (14, 14)}
 CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 36,         # CJK: slowest per character
             # hi-en, ko-en and vi overran the 130s allowance in v28 (147, 139, 132),
             # so their caps come down; the others were all under 125 and are unchanged.
@@ -191,16 +194,16 @@ OPENER = {
            "क्या मैं {vname} जी से बात कर {v}?",
            "नमस्ते, मेरा नाम {cname} है, मैं {role} बोल {v}, संदर्भ नंबर {ref}। "
            "क्या मैं {vname} जी से बात कर {v}?"),
- "hi-en": ("Hello ji, mera naam {cname} hai, main {ent} se {role} bol {v}, reference number {ref}. "
-           "Kya main {vname} ji se baat kar {v}?",
-           "Hello ji, mera naam {cname} hai, main {role} bol {v}, reference {ref}. "
-           "Kya main {vname} ji se baat kar {v}?"),
+ # kept short deliberately: the long form ran to 166 characters, which is six seconds
+ # of speech before the call has even started
+ "hi-en": ("Hello ji, main {cname}, {ent} se. Reference {ref}. Kya main {vname} ji se baat kar {v}?",
+           "Hello ji, main {cname}, {role}. Reference {ref}. Kya main {vname} ji se baat kar {v}?"),
  "zh":    ("您好，我叫{cname}，是{ent}的{role}，工号{ref}。请问是{vname}先生女士吗？",
            "您好，我叫{cname}，是{role}，工号{ref}。请问是{vname}吗？"),
  "ko":    ("안녕하세요, 저는 {ent} {role} {cname}입니다. 상담번호는 {ref}입니다. {vname} 고객님 맞으십니까?",
            "안녕하세요, 저는 {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
- "ko-en": ("안녕하세요, {ent} {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?",
-           "안녕하세요, {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
+ "ko-en": ("안녕하세요, {ent} {cname}입니다. 상담번호 {ref}. {vname} 고객님 맞으십니까?",
+           "안녕하세요, {role} {cname}입니다. 상담번호 {ref}. {vname} 고객님 맞으십니까?"),
  "id":    ("Selamat siang, nama saya {cname}, saya {role} dari {ent}, nomor referensi {ref}. "
            "Apakah saya berbicara dengan Bapak Ibu {vname}?",
            "Selamat siang, nama saya {cname}, saya {role}, nomor referensi {ref}. "
