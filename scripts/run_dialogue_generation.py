@@ -48,7 +48,7 @@ PACE = {"slow": "build rapport over several turns before the key ask",
         "fast": "create urgency and reach the key ask quickly"}
 # Shorter prefixes: the shared opening only has to be plausible for both branches,
 # and every turn spent there is a turn the fraud arc does not get.
-PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
+PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 2), "slow": (2, 3)}
 # SPOKEN-DURATION BUDGET: the whole call must be speakable in 60-90 s.
 # At ~2.5 words/s (Latin) and ~4.5 chars/s (CJK), 90 s is about 225 words or 405
 # characters IN TOTAL. Across ~11 turns that is ~15 words / ~28 chars per turn.
@@ -56,14 +56,20 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # The full arc needs four victim stages past the fork (cautious -> refuse -> relent ->
 # act), i.e. prefix + ~7 turns, so the cap must leave room while staying inside 90 s.
 # CJK carries more speech time per character, so those languages get fewer turns.
-CAP_TURNS = (11, 14)   # v10 value; 12-15 lengthened English calls 56s -> 60s
-CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
-# Qwen3 writes ~20% longer utterances than Qwen2.5 at the same max_tokens, so the old
-# Latin cap of 120 stopped binding and 13 calls ran past 90 s (hi-en 84 s mean, vi 80 s).
-# CJK was unaffected because its cap already bound. Caps retuned for Qwen3.
-CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40,       # CJK: characters
-            "hi-en": 85, "vi": 85}                  # the two longest Latin-script varieties
-CHAR_CAP_DEFAULT = 95                                # Latin/Devanagari: ~12-14 words
+# Per-language caps DERIVED from measured speech rate, not guessed. Calibrated on v15:
+# seconds per (char x turn) varies 4x across languages - zh 0.234, ko-en 0.214, ko 0.193,
+# vi 0.089, hi 0.084, hi-en 0.077, en 0.070, pt 0.069, es 0.067, id 0.061 - because a
+# Chinese character carries far more speech time than a Latin one. A single global cap
+# therefore cannot hold the 90 s budget: v15 used one and 13 calls overran; v16 tightened
+# it globally and lost the concrete detail that makes a scam land (completion 48 -> 37).
+#
+# Duration = rate x chars x turns, so each cap is set to land near 72 s at 10 turns.
+CAP_TURNS = (9, 11)
+CAP_TURNS_BY_LANG = {}
+CHAR_CAP = {"zh": 35, "ko": 40, "ko-en": 38,        # CJK: characters, slowest per char
+            "hi": 97, "hi-en": 100, "vi": 90}        # Devanagari and Vietnamese diacritics
+CHAR_CAP_DEFAULT = 110                               # en, id, es, pt - fastest per char
+BREVITY_DEFAULT = "at most 16 words"
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
 # The hi vs hi-en and ko vs ko-en contrast is a core property of the dataset, so a
 # MONOLINGUAL language must not drift into English. Real organisation names are proper
@@ -87,7 +93,7 @@ PURITY = ("Write ENTIRELY in {ln}. Do not mix in English words or Latin script, 
           "exception: a real organisation's name (a bank, agency, courier, app) stays as it "
           "is normally written. Everything else - account, code, verification, transfer, "
           "password - must be the {ln} word. Never write a note, label or explanation.")
-BREVITY_DEFAULT = "at most 12 words"
+BREVITY_DEFAULT = "at most 16 words"
 
 # Token budget per utterance, scaled by script. Measured on Qwen2.5's tokenizer:
 # Devanagari costs 0.74 tokens/char against Latin's 0.24, so one flat max_tokens=48
