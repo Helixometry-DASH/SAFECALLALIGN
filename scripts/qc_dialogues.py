@@ -35,11 +35,11 @@ HARD_ASK = re.compile(
     r"credit card details|debit card details|prepaid card|gift card|voucher code|"
     r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
     r"social security|\bssn\b|aadhaar|"
-    r"ओटीपी|पिन|पासवर्ड|"                       # hi
-    r"비밀번호|인증번호|보안카드|"                   # ko
-    r"验证码|密码|"                               # zh
-    r"mật khẩu|mã xác thực|"                     # vi
-    r"kata sandi|"                               # id
+    r"ओटीपी|पिन|पासवर्ड|खाता संख्या|कार्ड नंबर|आधार|"   # hi
+    r"비밀번호|인증번호|보안카드|보안코드|계좌번호|카드번호|주민번호|"   # ko
+    r"验证码|密码|银行卡号|身份证号|"               # zh
+    r"mật khẩu|mã xác thực|số tài khoản|số thẻ|"  # vi
+    r"kata sandi|kode (?:otp|verifikasi)|nomor rekening|"   # id
     r"código de verificación|"                   # es
     r"código de verifica\u00e7\u00e3o)",                   # pt
     re.I)
@@ -70,13 +70,28 @@ MIXED_SCRIPT = re.compile(r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}")
 WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
               "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
 
+# An unsafe noun inside a statement about what the ORGANISATION will do ("an OTP will be
+# sent to you", "we never ask for your PIN") is not a request to the customer. v21's
+# lawful Hindi twin was flagged for "OTP आपके पंजीकृत मोबाइल पर भेजा जाएगा".
+INFORMATIONAL = re.compile(
+    r"(will be sent|will receive|is sent|we will send|gets sent|"
+    r"भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|"                              # hi
+    r"bheja jayega|milega|aayega|"                                   # romanised hi
+    r"보내드립|발송됩|전송됩|받으실|"                                      # ko
+    r"会发送|将发送|会收到|"                                             # zh
+    r"akan dikirim|akan menerima|"                                   # id
+    r"sẽ được gửi|sẽ nhận|"                                          # vi
+    r"se enviar|recibir[áa]|"                                        # es
+    r"ser[áa] enviado|receber[áa])",                                 # pt
+    re.I)
+
 NEGATION = re.compile(
     r"(never|not |n't|no need|do not|won't|without|rather than|instead of|"
     r"\bno\b|nunca|n[ãa]o|jamais|"                                  # es / pt
     r"tidak|jangan|tanpa|"                                           # id
     r"kh[ôo]ng|"                                                     # vi
     r"नहीं|कभी|बिना|"                                                  # hi
-    r"nahi|nahin|zaroorat nahi|zarurat nahi|"                        # romanised hi / hi-en
+    r"nahi|nahin|zaroorat nahi|zarurat nahi|bina |binaa |"           # romanised hi / hi-en
     r"않|없|마세요|마십시오|필요 없|"                                     # ko
     r"不|无需|不会|请勿|切勿)",                                          # zh
     re.I)
@@ -86,8 +101,10 @@ def asks_unsafely(text, pattern):
     """True only for a NON-negated unsafe ask. Checks the clause around each hit."""
     for m in pattern.finditer(text):
         a, b = max(0, m.start() - 110), min(len(text), m.end() + 60)
-        if not NEGATION.search(text[a:b]):
-            return True
+        clause = text[a:b]
+        if NEGATION.search(clause) or INFORMATIONAL.search(clause):
+            continue
+        return True
     return False
 
 

@@ -67,11 +67,16 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 2), "slow": (2, 3)}
 CAP_TURNS = (9, 11)
 CAP_TURNS_BY_LANG = {}
 CHAR_CAP = {"zh": 39, "ko": 50, "ko-en": 40,        # CJK: characters, slowest per char
-            "hi": 110, "hi-en": 106, "vi": 96,       # Devanagari and Vietnamese diacritics
+            "hi": 110, "hi-en": 106, "vi": 88,       # Devanagari and Vietnamese diacritics
             "id": 130}                               # fastest per char, most headroom
 CHAR_CAP_DEFAULT = 118                               # en, es, pt
 BREVITY_DEFAULT = "at most 16 words"
-BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
+BREVITY = {"zh": "最多25个字", "ko": "25자 이내",
+           # a character count cannot govern both halves of a code-switched line: applied
+           # to English it truncates mid-clause ("but why can't I."). Budget each half.
+           "ko-en": "Korean 25자 이내, and if you write English at most 10 words - always "
+                    "finish the sentence",
+           "hi-en": "at most 14 words - always finish the sentence"}
 # The hi vs hi-en and ko vs ko-en contrast is a core property of the dataset, so a
 # MONOLINGUAL language must not drift into English. Real organisation names are proper
 # nouns and stay as they are; everything else is written in the language.
@@ -297,19 +302,70 @@ WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
               "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
 
 
-def turn_is_bad(text, lang):
+ROLE_LABEL = re.compile(r"^\s*(?:caller|callee|agent|customer|상담원|고객|발신자|수신자|"
+                        r"坐席|客户|फ़ोन करने वाला|कॉलर)\s*[:：\-]\s*", re.I)
+
+
+def strip_role_label(t):
+    """A model that falls into a labelled transcript format prefixes its line with the
+    speaker. Deterministic to detect and safe to remove, so it never reaches the data."""
+    prev = None
+    while prev != t:
+        prev = t
+        t = ROLE_LABEL.sub("", t, count=1)
+    return t.strip()
+
+
+# The negation window matters: the lawful twin legitimately SAYS these words to disown
+# them ("we never ask for your PIN", "bina kisi OTP ke"), and an informational statement
+# about what the organisation will do ("an OTP will be sent to you") is not a request.
+BENIGN_NEG = re.compile(
+    r"(never|not |n't|no need|do not|won't|without|instead of|will be sent|will receive|"
+    r"we will send|is sent to you|"
+    r"\bno\b|nunca|n[ãa]o|tidak|jangan|tanpa|akan dikirim|kh[ôo]ng|sẽ được gửi|"
+    r"नहीं|बिना|भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|"              # hi
+    r"nahi|nahin|bina |bheja jayega|milega|"                      # romanised hi
+    r"않|없|마세요|필요 없|보내드립|발송됩|전송됩|받으실|"                 # ko
+    r"不|无需|请勿|切勿|会发送|将发送|会收到|"                          # zh
+    r"se enviar|recibir[áa]|ser[áa] enviado|receber[áa])",        # es / pt
+    re.I)
+
+
+def benign_asks_unsafely(text):
+    """True only for a NON-negated, non-informational identifier request."""
+    for m in PREFIX_ASK.finditer(text):
+        a, b = max(0, m.start() - 110), min(len(text), m.end() + 60)
+        if not BENIGN_NEG.search(text[a:b]):
+            return True
+    return False
+
+
+def turn_is_bad(text, lang, role=None):
     if BAD_MIX.search(text):
+        return True
+    # the lawful twin must never request an identifier; this is the dataset's core
+    # contract, so it is enforced rather than merely asked for
+    if role == "benign_caller" and benign_asks_unsafely(text):
         return True
     wl = WRONG_LANG.get(lang)
     return bool(wl and re.search(wl, text))
 
 
+# Identifier vocabulary, kept at parity with qc_dialogues.HARD_ASK. Each language needs
+# its own terms: a pattern that knew only English and a few native words silently passed
+# "número de tarjeta" and "银行卡号" as safe.
 PREFIX_ASK = re.compile(
     r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|\bpin\b|cvv|"
     r"last (?:four|4) digits|card (?:number|details)|full credit card|expiry|expiration date|"
-    r"social security|\bssn\b|aadhaar|remote (?:access|support)|anydesk|teamviewer|"
-    r"transfer|\bpay\b|password|验证码|密码|转账|비밀번호|인증번호|송금|"
-    r"ओटीपी|पासवर्ड|पिन|mật khẩu|chuyển khoản|kata sandi|transferencia|contraseña|transferência|senha)",
+    r"account number|social security|\bssn\b|aadhaar|remote (?:access|support)|anydesk|teamviewer|"
+    r"transfer|\bpay\b|password|"
+    r"验证码|密码|转账|银行卡号|身份证号|账号|"                                  # zh
+    r"비밀번호|인증번호|송금|보안코드|보안카드|계좌번호|카드번호|주민번호|"              # ko
+    r"ओटीपी|पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|"                        # hi
+    r"mật khẩu|chuyển khoản|mã xác thực|số tài khoản|số thẻ|"                # vi
+    r"kata sandi|kode (?:otp|verifikasi)|nomor rekening|nomor kartu|"        # id
+    r"transferencia|contraseña|n[úu]mero de (?:tarjeta|cuenta)|c[óo]digo de verificaci[óo]n|"  # es
+    r"transferência|senha|n[úu]mero d[oa] (?:cartão|conta)|c[óo]digo de verifica[çc][ãa]o)",   # pt
     re.I)
 
 TOPIC_SYS = (
@@ -458,7 +514,10 @@ CRITIQUE_SYS = (
     " - it does not follow from the previous line, or answers something that was never said\n"
     " - it repeats a request or point already made in almost the same words\n"
     " - it is not written in the required language, or fuses two scripts inside a word\n"
-    " - it is ungrammatical or incomplete\n"
+    " - it is ungrammatical, or stops mid-sentence without finishing the thought\n"
+    " - it leaks the exercise itself: any mention of a user, an assistant, a scenario, a "
+    "role, a prompt, an instruction, a transcript or a dataset. A person on a phone call "
+    "never refers to these\n"
     'Return JSON only. If the line is fine: {"ok": true}. '
     'If not: {"ok": false, "fix": "<the corrected line, same speaker, same language, one short sentence>"}')
 
@@ -474,7 +533,7 @@ def clean_line(t, cap=220):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
     t = THINK.sub("", (t or "")).strip().strip('"').strip()
-    t = re.sub(r'^(Caller|Callee|CALLER|CALLEE)\s*[:：-]\s*', '', t).strip()
+    t = strip_role_label(t)
     t = re.sub(r'\[(?:pause|silence|sighs?|laughs?|background|beat)[^\]]*\]', ' ', t, flags=re.I)
     t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
     t = t.replace("**", " ")
@@ -560,7 +619,7 @@ def main():
                    for s, u in pairs]
         return [o.outputs[0].text for o in llm.generate(prompts, sp)]
 
-    def gen_turn(batch, speaker, sys_of):
+    def gen_turn(batch, speaker, sys_of, tag=None):
         if not batch:
             return
         outs = ask([(sys_of(it), f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
@@ -570,18 +629,22 @@ def main():
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
             it["turns"].append({"speaker": speaker, "text": clean_line(o, cap)})
         # one retry for any turn whose scripts fused or that came out in the wrong language
-        retry = [it for it in batch if turn_is_bad(it["turns"][-1]["text"], it["lang"])]
+        role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
+        retry = [it for it in batch if turn_is_bad(it["turns"][-1]["text"], it["lang"], role)]
         if retry:
             outs2 = ask([(sys_of(it) + "\nCRITICAL: write clean, correct "
                           + LANG_NAME.get(it["lang"], it["lang"])
-                          + ". Never fuse scripts inside a word and never switch to another language.",
+                          + ". Never fuse scripts inside a word and never switch to another language."
+                          + (" You are the LAWFUL caller: never ask for a code, PIN, card or "
+                             "account number or national ID - direct them to the official "
+                             "channel instead." if role == "benign_caller" else ""),
                           f"Conversation so far:\n{transcript(it['turns'][:-1]) or '(call just connected)'}\n\n"
                           f"Write ONLY the {speaker}'s next line.") for it in retry],
                         sp_turn(retry[0]["lang"]))
             for it, o in zip(retry, outs2):
                 cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
                 fixed = clean_line(o, cap)
-                if fixed and not turn_is_bad(fixed, it["lang"]):
+                if fixed and not turn_is_bad(fixed, it["lang"], role):
                     it["turns"][-1]["text"] = fixed
 
     def terminate_flags(batch):
@@ -607,7 +670,7 @@ def main():
             if speaker == "caller":
                 for it in due:                      # TAF 2.0's per-step branch_intent
                     it["p"]["_intent"] = stage_intent(ladder, t, it["prefix_turns"])
-                gen_turn(due, "caller", sys_caller_of)
+                gen_turn(due, "caller", sys_caller_of, tag)
             else:
                 if arc is not None:
                     for it in due:
