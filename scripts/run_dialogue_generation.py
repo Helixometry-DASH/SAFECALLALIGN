@@ -1166,10 +1166,22 @@ def main():
                 if j.get("ok") is False and isinstance(j.get("fix"), str):
                     cap = CHAR_CAP.get(lang, CHAR_CAP_DEFAULT)
                     nf = clean_line(j["fix"], cap, lang)
-                    if nf and not turn_is_bad(nf, lang):
+                    # The critique is a SECOND write path, and it has now bypassed two
+                    # guards: it skipped the number conversion until lang was passed to
+                    # clean_line, and it skipped the lawful twin's contract because
+                    # turn_is_bad was called without a role. A revision of a benign
+                    # CALLER turn has to satisfy the same contract as the original.
+                    role = ("benign_caller"
+                            if key == "benign_turns" and it[key][i]["speaker"] == "caller"
+                            else None)
+                    if nf and not turn_is_bad(nf, lang, role):
                         it[key][i]["text"] = nf
                         it[key][i]["revised"] = True
                         fixed += 1
+                    elif role == "benign_caller" and benign_asks_unsafely(it[key][i]["text"]):
+                        # the original was already unsafe and the revision is too
+                        it[key][i]["text"] = SAFE_DEFLECT.get(lang, SAFE_DEFLECT["en"])
+                        it[key][i]["deflected"] = True
             print(f"[dlg]   critique: revised {fixed}/{len(jobs)} generated turns "
                   f"({100*fixed/len(jobs):.0f}%)", flush=True)
 
