@@ -829,6 +829,25 @@ def main():
         for it in items:
             it["benign_turns"] = it["turns"]
 
+        # ---- make the siblings exactly equal in length ----
+        # A shared cap is not quite enough: the FRAUD branch may still end early when the
+        # victim refuses outright, which left the lawful twin longer in 14 of 100 v24
+        # pairs - the same label leak, just reversed. The fraud arc is the part that must
+        # not be touched, so the benign tail is trimmed to match it. Both caps are even
+        # and the fraud branch can only stop on a callee turn, so the trimmed benign call
+        # still ends on the callee.
+        trimmed = 0
+        for it in items:
+            n = len(it["fraud_turns"])
+            if len(it["benign_turns"]) > n:
+                it["benign_turns"] = it["benign_turns"][:n]
+                trimmed += 1
+            elif len(it["benign_turns"]) < n:
+                # should not happen: benign runs its full cap and never ends early
+                it["fraud_turns"] = it["fraud_turns"][:len(it["benign_turns"])]
+                trimmed += 1
+        print(f"[dlg]   lengths reconciled: {trimmed}/{len(items)} pairs trimmed", flush=True)
+
         # ---- critique-and-revise (SDSD / arXiv 2609.33362 pattern) ----
         # Recent work converges on generate -> critique -> revise, with the critique aimed at
         # cross-turn consistency. SDSD reports 25-35% of dialogues needing repair, which is
