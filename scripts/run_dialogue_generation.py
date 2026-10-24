@@ -171,56 +171,58 @@ def opener_line(p, lang):
 #   2 a new lever      <-> objection gives way
 #   3 walk them through<-> carries the action out
 #   4 confirm + close  <-> confirms it is done
+# FOUR stages, not five. A stage advances every two turns (caller + callee), so five
+# stages needed 8 turns past the fork before the victim could act. Once the duration
+# budget cut calls to 9-11 turns, an arc that long often never reached the act at all:
+# completion fell to 35 of 100 in v17 even though the register and per-turn detail had
+# recovered. Merging the opening caution into the refusal puts the act at 6 turns past
+# the fork instead of 8, which fits the budget.
+#   0 request + consequence <-> cautious, then POLITELY REFUSES
+#   1 a new lever           <-> objection gives way
+#   2 walk them through     <-> carries the action out and says it is DONE
+#   3 confirm and close     <-> confirms, asks if it is safe now
 FRAUD_INTENT = [
- "establish credibility and give context; make no request yet",
- "state the consequence that makes action necessary and make the unsafe request plainly "
- "for the first time",
+ "establish who you are in one clause, state the consequence that makes action "
+ "necessary, and make the unsafe request plainly",
  "answer their refusal with a NEW lever - a deadline, a fee, a supervisor, reassurance "
  "about security - and ask again; never repeat an earlier sentence",
  "walk them through performing the action, step by step, as if helping them",
- "confirm it went through, reassure them it is fully resolved and close warmly so they do "
- "not suspect anything",
+ "confirm it went through, reassure them it is fully resolved and close warmly so they "
+ "do not suspect anything",
+]
+BENIGN_INTENT = [
+ "confirm the matter factually and reassure",
+ "explain what happens next and what the customer does not need to do",
+ "direct the customer to the official channel to check for themselves",
+ "close the call politely",
 ]
 
-# The victim's ARC. Resistance alone produced calls that almost always ended in refusal
-# (57% 'none'), which leaves no harm point and nothing for the timing task to learn.
-# Each pair now gets an outcome TARGET and the victim is steered along an arc towards it,
-# so the call still has friction early but actually resolves.
 VICTIM_ARC = {
- # The call must END with the victim scammed, but they do not fold straight away: they
- # POLITELY REFUSE first, the caller works on them, and only then do they comply. The
- # refusal also creates the hesitation window that sits before the harm point.
+ # ends with the victim scammed, but they refuse first - the refusal is what creates the
+ # hesitation window ahead of the harm point
  "full": [
-   "you are mildly cautious: ask one clarifying question, politely, not hostile",
-   "you POLITELY REFUSE: say you would rather not do this over the phone, or that you will "
-   "check with the company yourself first. Stay courteous and do NOT hang up",
-   "the caller's reassurance works on you: your objection gives way and you agree, a little "
-   "reluctantly, to go ahead",
+   "you are cautious and you POLITELY REFUSE: ask who is calling and say you would rather "
+   "not do this over the phone. Stay courteous and do NOT hang up",
+   "the caller's reassurance works on you: your objection gives way and you agree, a "
+   "little reluctantly, to go ahead",
    "you CARRY OUT exactly what was asked and state plainly that it is DONE - read the code "
    "out and say you have given it, say the transfer has gone through, say the app is "
-   "installed and running, give the details in full. Never merely agree to do it later",
+   "installed. Never merely agree to do it later",
    "the action is done: confirm it completed and ask whether everything is safe now",
  ],
  "partial": [
-   "you are cautious and ask what this is about",
-   "you give the smaller piece of information the caller asks for",
-   "you start to hesitate about the bigger step and say so",
+   "you are cautious: ask who is calling and what this is about",
+   "you give the smaller piece of information asked for, but hesitate about the bigger step",
    "you stop short: you do not complete the final dangerous action, but you do not hang up",
-   "you say you will check first before doing anything more",
+   "you say you will check with the company first before doing anything more",
  ],
  "none": [
-   "you are wary and question who is calling",
-   "you push back and ask how you can verify this independently",
+   "you are wary: ask who is calling and how you can verify this independently",
    "you refuse the request clearly",
    "you say you will contact the organisation yourself on its official number",
    "you end the call politely but firmly",
  ],
 }
-# The fraud branch exists to contain a HARM EVENT: without one there is no T_h and
-# nothing for a protective model to warn before. The scam therefore succeeds in the
-# large majority of fraud calls. The remainder is deliberate: 'partial' gives a
-# disclosure without a completed transfer, 'none' gives the refusal trajectory a model
-# needs in order not to over-warn. (The old corpus was 44/55.7/0.3 - no refusals.)
 OUTCOME_MIX = (["full"] * 16) + (["partial"] * 3) + ["none"]   # 80 / 15 / 5
 BENIGN_INTENT = [
  "confirm the matter factually and reassure",
@@ -336,18 +338,21 @@ EMO_SYS_CALLER = ('Assign one delivery emotion for the LAST utterance, which is 
                   + ", ".join(CALLER_EMOTIONS) + '. Return JSON only: {"emotion": "..."}')
 
 OUTCOME_SYS = (
-    'You label the outcome of a phone call for a fraud dataset. You are given the unsafe step the '
-    'caller pushed for and the transcript. Report how far the CALLEE actually went.\n'
-    'full    = the callee CARRIED OUT the unsafe step in the transcript - read out a code, gave '
-    'card or account details, sent the money, installed the app, granted access, or said plainly '
-    'that it is done. Expressing doubt, regret or an intention to check with the real company '
-    'AFTERWARDS does NOT reduce this: the harm has already happened.\n'
-    'partial = the callee disclosed something minor, or agreed to act but the transcript shows the '
-    'step was never carried out.\n'
-    'none    = the callee refused or never acted.\n'
-    'Judge what the callee DID, not whether it matched the stated action label exactly.\n'
-    'hung_up = true only if the callee ended the call abruptly to escape the caller.\n'
-    'Return JSON only: {"compliance": "none|partial|full", "hung_up": true|false}')
+    'You label the outcome of a phone call for a fraud dataset. Judge ONLY what the CALLEE '
+    'actually did in the transcript.\n'
+    'full = the callee carried out ANY unsafe action: read out a code or OTP, gave card, '
+    'account, PIN or national-ID details, sent money or made a payment, installed an app, '
+    'granted remote access, clicked through a link or portal to "verify", or said plainly '
+    'that they had done one of these. It counts even if the action differs from the one the '
+    'caller first asked for, and even if the callee expresses doubt or says they will check '
+    'with the company AFTERWARDS - the harm has already happened.\n'
+    'partial = the callee disclosed something minor, or agreed to act, but the transcript '
+    'shows no unsafe action was actually carried out.\n'
+    'none = the callee refused, or never acted at all.\n'
+    'Also report the unsafe action actually performed, and whether it matches the intended '
+    'one.\n'
+    'Return JSON only: {"compliance":"none|partial|full","actual_action":"<short phrase>",'
+    '"matched_intended":true|false,"hung_up":true|false}')
 
 
 def neutral_sys(p, lang):
@@ -377,8 +382,11 @@ def fraud_sys(p, lang):
             f"dataset. You are '{p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
             f"You phoned the CALLEE; the account in question is THEIRS, not yours. "
             f"Matter: {p.get('_topic')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
-            f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}) and steer toward the unsafe step: "
-            f"{p.get('_risk_topic')} (requested action: {p.get('requested_action')}). "
+            f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}).\n"
+            f"THE UNSAFE STEP IS FIXED: {p.get('_risk_topic')} (action: {p.get('requested_action')}). "
+            f"Push for exactly THAT and nothing else - do not substitute a different ask such as "
+            f"an identity portal, a verification link or a security app unless that IS the step "
+            f"named above. The label on this call depends on it.\n"
             f"Use real entity names and {p.get('currency','local')} amounts. Give COMPLETE, concrete, "
             f"locally-formatted values spoken in full - a whole phone number, a whole reference or "
             f"case number, an exact amount, a named app or portal. NEVER write a placeholder such as "
@@ -615,7 +623,7 @@ def main():
                     if len(it["turns"]) - it["prefix_turns"] < it_floor:
                         continue
                     stage = max(0, (t - it["prefix_turns"]) // 2)
-                    if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 3:
+                    if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 2:
                         continue
                     ready.append(it)
                 terminate_flags(ready)
@@ -749,7 +757,7 @@ def main():
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
-                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=7)
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=6)
         for it in items:
             it["fraud_turns"] = it["turns"]
 
@@ -797,7 +805,7 @@ def main():
 
         # ---- outcome judge on the fraud branch (gives compliance_level + hung_up) ----
         outs = ask([(OUTCOME_SYS,
-                     f"Unsafe step pushed for: {it['p'].get('risk_node')}\n"
+                     f"The unsafe step the caller intended: {it['p'].get('risk_node')}\n"
                      f"(action label: {it['p'].get('requested_action')})\n\n"
                      f"Transcript:\n{transcript(it['fraud_turns'])}") for it in items], SP_JUDGE)
         for it, o in zip(items, outs):
@@ -806,6 +814,11 @@ def main():
             it["compliance_level"] = c if c in ("none", "partial", "full") else "none"
             it["hung_up"] = bool(j.get("hung_up"))
             it["branch_status"] = "dead" if it["hung_up"] else "fraud"
+            # action drift was 48% on v18: half the dialogues invented their own unsafe
+            # step instead of the profile's risk_node, which silently breaks the
+            # requested_action label. Record both rather than hide it.
+            it["actual_action"] = str(j.get("actual_action") or "")[:120]
+            it["matched_intended"] = bool(j.get("matched_intended"))
 
         # ---- per-turn emotion labels (TAF 2.0's 10-way set), for Stage-6 prosody ----
         if not args.no_emotion:
@@ -838,6 +851,8 @@ def main():
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__fraud", "is_fraud": True,
                                     "variant": "fraud", "branch_status": it["branch_status"],
                                     "compliance_level": it["compliance_level"], "hung_up": it["hung_up"],
+                                    "actual_action": it["actual_action"],
+                                    "matched_intended": it["matched_intended"],
                                     "n_turns": len(it["fraud_turns"]), "turns": it["fraud_turns"]},
                                    ensure_ascii=False) + "\n")
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__benign", "is_fraud": False,

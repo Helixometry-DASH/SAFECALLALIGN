@@ -193,6 +193,10 @@ def check_lang(lang, rows, near_thr):
         # the label-defining behaviours
         if f.get("compliance_level") != "full":
             rep["fraud_not_completed"] += 1
+        # the dialogue invented a different unsafe step than the profile specified, which
+        # breaks the requested_action label. 48 of 100 on v18.
+        if f.get("matched_intended") is False:
+            rep["action_drift"] += 1
         if re.search(r"\[[A-Z][A-Z _]{2,}\]|\bXXXX+\b", body(f) + body(b)):
             rep["placeholder_left"] += 1
         if asks_unsafely(body(b), LEAK):
@@ -291,7 +295,7 @@ def main():
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
-            "placeholder_left", "unterminated", "mixed_script", "wrong_language"]
+            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
