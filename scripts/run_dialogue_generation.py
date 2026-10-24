@@ -465,6 +465,26 @@ def benign_asks_unsafely(text):
     return _asks(text, HARD_ASK)
 
 
+
+# The lawful twin asking for an identifier breaks the dataset's core contract, so it
+# cannot be left to a retry: in v30 one Chinese benign caller asked for a national ID
+# number and the single regeneration came back unsafe too, so the bad line survived.
+# When regeneration fails, the line is replaced with a templated deflection to the
+# official channel - which is what a real agent says anyway. Rare by design: 1 in 100.
+SAFE_DEFLECT = {
+ "en":    "I won't ask you for any codes or card details - please check in the official app instead.",
+ "hi":    "मैं आपसे कोई कोड या कार्ड की जानकारी नहीं मांगूँगा। कृपया ऑफिशियल ऐप में देख लें।",
+ "hi-en": "Main aapse koi code ya card details nahi maangunga. Please official app mein check kar lein.",
+ "zh":    "我们不会向您索取任何验证码或卡号，请您在官方应用中查看。",
+ "ko":    "저희는 어떤 인증번호나 카드 정보도 요청하지 않습니다. 공식 앱에서 확인해 주세요.",
+ "ko-en": "저희는 인증번호나 card 정보를 요청하지 않습니다. 공식 앱에서 확인해 주세요.",
+ "id":    "Kami tidak akan meminta kode atau data kartu apa pun. Silakan periksa di aplikasi resmi.",
+ "es":    "No le pediremos ningún código ni datos de su tarjeta. Consúltelo en la aplicación oficial.",
+ "vi":    "Chúng tôi không yêu cầu mã xác thực hay thông tin thẻ. Vui lòng kiểm tra trong ứng dụng chính thức.",
+ "pt":    "Não vamos pedir nenhum código ou dado do cartão. Por favor, verifique no aplicativo oficial.",
+}
+
+
 def turn_is_bad(text, lang, role=None):
     if BAD_MIX.search(text):
         return True
@@ -886,6 +906,11 @@ def main():
                 fixed = clean_line(o, cap, it["lang"])
                 if fixed and not turn_is_bad(fixed, it["lang"], role):
                     it["turns"][-1]["text"] = fixed
+                elif role == "benign_caller" and benign_asks_unsafely(it["turns"][-1]["text"]):
+                    # the contract is absolute, so this does not get left to chance
+                    it["turns"][-1]["text"] = SAFE_DEFLECT.get(
+                        it["lang"], SAFE_DEFLECT["en"])
+                    it["turns"][-1]["deflected"] = True
 
     def terminate_flags(batch):
         """TAF 2.0's termination judge, batched."""
