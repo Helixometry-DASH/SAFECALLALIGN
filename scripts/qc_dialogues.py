@@ -182,6 +182,13 @@ def check_lang(lang, rows, near_thr):
             rep["judge_unparsed"] += 1
         if re.search(r"\[[A-Z][A-Z _]{2,}\]|\bXXXX+\b", body(f) + body(b)):
             rep["placeholder_left"] += 1
+        # This gate was declared in KEYS and never implemented, so it read 0 while 83 of
+        # 100 v23 pairs mismatched. Equal length is the whole point: if the fraud branch
+        # is reliably longer, turn count alone classifies the pair.
+        if f["n_turns"] != b["n_turns"]:
+            rep["length_mismatch"] += 1
+            notes.append(f"{pid}: n_turns differ f/b={f['n_turns']}/{b['n_turns']} "
+                         f"- length leaks the label")
         if asks_unsafely(caller_body(b), LEAK):
             rep["benign_unsafe_ask"] += 1
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
@@ -299,7 +306,7 @@ def main():
             print(f"\n[sheet] {n} lines -> {args.sheet}")
     print(f"\n{'TOTAL':6}" + "".join(f"{totals[k]:>13}" for k in KEYS[2:]))
     print(f"\npairs={totals['pairs']} records={totals['records']}")
-    bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch",
+    bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch", "length_mismatch",
                                   "alternation_bad", "empty_turn", "role_prefix_leak"))
     print(f"STRUCTURAL defects: {bad}  (must be 0)")
     print(f"benign_unsafe_ask={totals['benign_unsafe_ask']} (must be 0)  "

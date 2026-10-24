@@ -647,7 +647,8 @@ def main():
             if first_json(o).get("should_terminate") is True:
                 it["done"] = True
 
-    def run_branch(items, sys_caller_of, cap_key, tag, ladder, arc=None, it_floor=MIN_CONT):
+    def run_branch(items, sys_caller_of, cap_key, tag, ladder, arc=None, it_floor=MIN_CONT,
+                   allow_early_end=True):
         """Advance each item from its fork to its cap, stopping early when the judge says so."""
         for it in items:
             it["done"] = False
@@ -681,7 +682,8 @@ def main():
                     if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 2:
                         continue
                     ready.append(it)
-                terminate_flags(ready)
+                if allow_early_end:
+                    terminate_flags(ready)
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
     for lang in args.langs:
@@ -717,13 +719,14 @@ def main():
             pre = rng.randint(lo, hi)
             base = p.get("profile_id") or f"{lang}_{len(items):05d}"
             seen[base] += 1
+            pair_cap = (lambda c: c if c % 2 == 0 else c + 1)(
+                max(rng.randint(*cap_rng), pre + MIN_CONT))
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
-                          # even -> last turn is the CALLEE, so the act/confirmation lands.
-                          # Without this the call could stop on "please enter your PIN now"
-                          # and the transcript held no completed act for the judge to see.
-                          "fraud_cap": (lambda c: c if c % 2 == 0 else c + 1)(
-                              max(rng.randint(*cap_rng), pre + MIN_CONT)),
-                          "benign_cap": max(rng.randint(*cap_rng), pre + MIN_CONT),
+                          # ONE cap for BOTH siblings - drawn once, rounded up to even so
+                          # the last turn is the CALLEE and the act/confirmation lands.
+                          # Separate draws here leaked the label: fraud ran longer than its
+                          # lawful twin in 83 of 100 pairs, so length alone gave it away.
+                          "fraud_cap": pair_cap, "benign_cap": pair_cap,
                           "outcome_target": target,
                           "pair_id": base if seen[base] == 1 else f"{base}_d{seen[base]}", "turns": []})
         print(f"[dlg] {lang}: {len(items)} pairs (fork {min(i['prefix_turns'] for i in items)}-"
@@ -819,7 +822,10 @@ def main():
         # ---- benign branch ----
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
-        run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign", BENIGN_INTENT)
+        # allow_early_end=False: both siblings must reach the same length, so the lawful
+        # twin cannot bail out at "nothing further is needed" three turns early.
+        run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign",
+                   BENIGN_INTENT, allow_early_end=False)
         for it in items:
             it["benign_turns"] = it["turns"]
 
