@@ -74,8 +74,10 @@ PREFIX_BY_PACE = {"fast": (4, 4), "moderate": (4, 4), "slow": (4, 4)}
 # cap cannot hold any budget. Each is sized to land near 125s at 15 turns.
 CAP_TURNS = (14, 16)
 CAP_TURNS_BY_LANG = {}
-CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 39,         # CJK: slowest per character
-            "hi": 100, "hi-en": 108, "vi": 94,       # Devanagari, Vietnamese diacritics
+CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 36,         # CJK: slowest per character
+            # hi-en, ko-en and vi overran the 130s allowance in v28 (147, 139, 132),
+            # so their caps come down; the others were all under 125 and are unchanged.
+            "hi": 100, "hi-en": 94, "vi": 90,        # Devanagari, Vietnamese diacritics
             "id": 137}                               # fastest per character
 CHAR_CAP_DEFAULT = 120                               # en, es, pt
 BREVITY_DEFAULT = "at most 16 words"
@@ -671,7 +673,10 @@ def speakable_numbers(t, lang):
     t = re.sub(r"(?<=\d)[,.]0{1,2}(?!\d)", "", t)
     # 4. thousands separators inside one quantity
     t = re.sub(r"(?<=\d)[,.](?=\d{3}(?!\d))", "", t)
-    # 5. the currency symbol moves out and becomes a spoken word after the amount
+    # 5. an identifier with letters run into digits ("SE45678", "ABC12345") is read as a
+    #    word glued to a number; a space makes the letters spell and the digits count
+    t = re.sub(r"\b([A-Z]{2,5})(\d{3,})\b", r"\1 \2", t)
+    # 6. the currency symbol moves out and becomes a spoken word after the amount
     for sym in CURRENCY_ORDER:
         if sym not in t:
             continue
@@ -1118,7 +1123,7 @@ def main():
                 j = first_json(o)
                 if j.get("ok") is False and isinstance(j.get("fix"), str):
                     cap = CHAR_CAP.get(lang, CHAR_CAP_DEFAULT)
-                    nf = clean_line(j["fix"], cap)
+                    nf = clean_line(j["fix"], cap, lang)
                     if nf and not turn_is_bad(nf, lang):
                         it[key][i]["text"] = nf
                         it[key][i]["revised"] = True

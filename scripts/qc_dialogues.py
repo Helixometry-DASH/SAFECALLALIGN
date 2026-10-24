@@ -68,12 +68,16 @@ WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
 # currency symbol beside digits is read as a symbol. Real numbers are wanted - this is
 # about their form only.
 TTS_BAD = re.compile(
-    r"\d[\d\s]*[-\u2013/.]\d{2,}"            # 8888-9999-7777, 123.456.789-00, 12/05
-    r"|[₹$¥₩€£]\s*\d"                           # ₹50,000, R$ 150,00
+    r"\d[\d\s]*[-\u2013/]\d{2,}"               # 8888-9999-7777, 1-800-672-2588
+    r"|\d+\.\d+\.\d+"                          # 123.456.789 - two or more dots is an ID
+    r"|[₹$¥₩€£]\s*\d"                        # ₹50,000, $5,200 - a symbol beside digits
     r"|\bR\$\s*\d"
     r"|\d{1,3}(?:,\d{3})+"                      # 50,000 - a thousands separator
-    r"|\b[A-Z]{2,}\d{3,}"                       # ABC12345 run together
+    r"|\b[A-Z]{2,}\d{3,}"                       # SE45678 run together
 )
+# A single decimal point with one or two digits after it is NOT unsafe: "62.50 dollars"
+# is read correctly as sixty two point five zero. An earlier pattern flagged every
+# decimal, which is why v28 reported a conversion failure that was really a gate fault.
 
 
 def tts_unsafe(text):
