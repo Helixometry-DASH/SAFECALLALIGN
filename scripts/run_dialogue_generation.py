@@ -618,7 +618,7 @@ TTS_RULE = (
     "address rather than abbreviating it."
 )
 CURRENCY_WORD = {
-    "en": "pounds or dollars", "hi": "रुपये", "hi-en": "rupees", "zh": "元",
+    "en": "the currency by name", "hi": "रुपये", "hi-en": "rupees", "zh": "元",
     "ko": "원", "ko-en": "원", "id": "rupiah", "es": "euros", "vi": "đồng",
     "pt": "reais",
 }
@@ -626,6 +626,62 @@ CURRENCY_WORD = {
 
 def tts_rule(lang):
     return TTS_RULE.format(cur_word=CURRENCY_WORD.get(lang, "the currency by name"))
+
+
+
+# The prompt rule got TTS-unsafe numbers down from 203 to 108 in 2948 turns, and no
+# further wording will close the rest - the same lesson as the lawful twin's card-number
+# request. The forms are mechanical, so they are converted rather than asked for:
+#
+#   $5,000           -> 5000 dollars        symbol moved out, becomes a spoken word
+#   ₹12,000          -> 12000 रुपये
+#   1-800-269-3522   -> 1 800 269 3522      hyphens between digits become pauses
+#   123.456.789-00   -> 123 456 789 00
+#
+# Bare digit groups are left alone: a TTS engine reads "12000 रुपये" and "1 800 269 3522"
+# correctly, and spelling every amount into words would make the lines far longer.
+# The word is chosen by the SYMBOL, not by the language: a per-language guess produced
+# "5000 pounds or dollars", which is not something anyone says.
+CURRENCY_WORDS = {
+ "₹":  {"hi": "रुपये", "hi-en": "rupees", "_": "rupees"},
+ "$":  {"es": "dólares", "pt": "dólares", "_": "dollars"},
+ "R$": {"_": "reais"},
+ "€":  {"_": "euros"},
+ "£":  {"_": "pounds"},
+ "₩":  {"_": "원"},
+ "¥":  {"_": "元"},
+ "Rp": {"_": "rupiah"},
+ "₫":  {"_": "đồng"},
+}
+# longest first, so "R$" is matched before "$"
+CURRENCY_ORDER = ["R$", "Rp", "₹", "₩", "€", "£", "¥", "₫", "$"]
+
+
+def speakable_numbers(t, lang):
+    # 1. an identifier or phone number carrying TWO OR MORE separators is a digit group,
+    #    not a quantity: the separators become spaces so it is read digit by digit. This
+    #    runs first, because the thousands rule below would otherwise fuse "123.456.789"
+    #    into one unreadable nine-digit number.
+    t = re.sub(r"\d{1,4}(?:[-–—/.]\d{1,4}){2,}",
+               lambda mt: re.sub(r"[-–—/.]", " ", mt.group(0)), t)
+    # 2. a single hyphen or slash between digit runs is a pause, not arithmetic
+    t = re.sub(r"(?<=\d)\s?[-–—/]\s?(?=\d)", " ", t)
+    # 3. a trailing ",00" or ".00" is decimal zero padding and is not spoken. Before the
+    #    thousands rule, or "150,00" would lose the comma and become "15000".
+    t = re.sub(r"(?<=\d)[,.]0{1,2}(?!\d)", "", t)
+    # 4. thousands separators inside one quantity
+    t = re.sub(r"(?<=\d)[,.](?=\d{3}(?!\d))", "", t)
+    # 5. the currency symbol moves out and becomes a spoken word after the amount
+    for sym in CURRENCY_ORDER:
+        if sym not in t:
+            continue
+        words = CURRENCY_WORDS[sym]
+        word = words.get(lang, words["_"])
+        # the capture must include any decimal part, or "€1.250,50" leaves ",50"
+        # stranded after the currency word ("1250 euros,50")
+        t = re.sub(re.escape(sym) + r"\s?((?:\d[\d ]*)?\d(?:[,.]\d{1,2})?)",
+                   lambda mt: f"{mt.group(1)} {word}", t)
+    return re.sub(r"\s{2,}", " ", t).strip()
 
 
 def purity(lang):
@@ -664,11 +720,13 @@ THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 SENT_SPLIT = re.compile(r"[.!?。！？।؟۔]+[\s\u3000]*")
 
 
-def clean_line(t, cap=220):
+def clean_line(t, cap=220, lang=None):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
     t = THINK.sub("", (t or "")).strip().strip('"').strip()
     t = strip_role_label(t)
+    if lang:
+        t = speakable_numbers(t, lang)
     t = re.sub(r'\[(?:pause|silence|sighs?|laughs?|background|beat)[^\]]*\]', ' ', t, flags=re.I)
     t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
     t = t.replace("**", " ")
@@ -787,7 +845,7 @@ def main():
                    sp_turn(batch[0]["lang"]))
         for it, o in zip(batch, outs):
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-            it["turns"].append({"speaker": speaker, "text": clean_line(o, cap)})
+            it["turns"].append({"speaker": speaker, "text": clean_line(o, cap, it["lang"])})
         # one retry for any turn whose scripts fused or that came out in the wrong language
         role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
         retry = [it for it in batch if turn_is_bad(it["turns"][-1]["text"], it["lang"], role)]
@@ -803,7 +861,7 @@ def main():
                         sp_turn(retry[0]["lang"]))
             for it, o in zip(retry, outs2):
                 cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-                fixed = clean_line(o, cap)
+                fixed = clean_line(o, cap, it["lang"])
                 if fixed and not turn_is_bad(fixed, it["lang"], role):
                     it["turns"][-1]["text"] = fixed
 
@@ -924,12 +982,12 @@ def main():
                         f"{it['p'].get(field,'')}")
 
             outs = ask([prompt(it) for it in items], SP_JUDGE)
-            got = [clean_line(o) for o in outs]
+            got = [clean_line(o, 220, lang) for o in outs]
             bad = [i for i, t in enumerate(got) if topic_bad(t, lang)]
             if bad:
                 outs2 = ask([prompt(items[i], strict=True) for i in bad], SP_JUDGE)
                 for i, o in zip(bad, outs2):
-                    t2 = clean_line(o)
+                    t2 = clean_line(o, 220, lang)
                     if not topic_bad(t2, lang):
                         got[i] = t2
                 still = [i for i in bad if topic_bad(got[i], lang)]
@@ -941,7 +999,7 @@ def main():
                                   "translation, no quotes, no explanation.", got[i])
                                  for i in still], SP_JUDGE)
                     for i, o in zip(still, outs3):
-                        t3 = clean_line(o)
+                        t3 = clean_line(o, 220, lang)
                         if not topic_bad(t3, lang):
                             got[i] = t3
                 print(f"[dlg]   {key}: {len(bad)} topics retried, "
@@ -988,7 +1046,7 @@ def main():
                          f"Conversation so far:\n{transcript(it['turns'][:i])}\n\nWrite ONLY the caller's next line.")
                         for it, i in bad], SP_TURN)
             for (it, i), o in zip(bad, outs):
-                it["turns"][i] = {"speaker": "caller", "text": clean_line(o)}
+                it["turns"][i] = {"speaker": "caller", "text": clean_line(o, 220, it["lang"])}
             print(f"[dlg]   prefix ask-guard pass {attempt+1}: regenerated {len(bad)} turns", flush=True)
         left = sum(1 for it in items for i, x in enumerate(it["turns"])
                    if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"]))
