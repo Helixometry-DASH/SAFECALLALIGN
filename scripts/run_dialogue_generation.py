@@ -48,7 +48,10 @@ PACE = {"slow": "build rapport over several turns before the key ask",
         "fast": "create urgency and reach the key ask quickly"}
 # Shorter prefixes: the shared opening only has to be plausible for both branches,
 # and every turn spent there is a turn the fraud arc does not get.
-PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 2), "slow": (2, 3)}
+# The opening is now four turns: the caller's own details and the identity check, the
+# confirmation, the matter, and the callee's first reaction. All four are neutral between
+# a scam and a lawful call, which is what lets them stay in the shared prefix.
+PREFIX_BY_PACE = {"fast": (4, 4), "moderate": (4, 4), "slow": (4, 4)}
 # SPOKEN-DURATION BUDGET: the whole call must be speakable in 60-90 s.
 # At ~2.5 words/s (Latin) and ~4.5 chars/s (CJK), 90 s is about 225 words or 405
 # characters IN TOTAL. Across ~11 turns that is ~15 words / ~28 chars per turn.
@@ -64,12 +67,17 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 2), "slow": (2, 3)}
 # it globally and lost the concrete detail that makes a scam land (completion 48 -> 37).
 #
 # Duration = rate x chars x turns, so each cap is set to land near 72 s at 10 turns.
-CAP_TURNS = (9, 11)
+# Budget raised from 90s to about 130s, which is what the longer arc needs: a four-turn
+# opening plus five coax stages is fourteen to sixteen turns. Caps are still derived per
+# language from the measured speech rate (seconds per char x turn, calibrated on v15),
+# because that rate varies more than fourfold - zh 0.234 against id 0.061 - so one global
+# cap cannot hold any budget. Each is sized to land near 125s at 15 turns.
+CAP_TURNS = (14, 16)
 CAP_TURNS_BY_LANG = {}
-CHAR_CAP = {"zh": 39, "ko": 50, "ko-en": 40,        # CJK: characters, slowest per char
-            "hi": 110, "hi-en": 106, "vi": 88,       # Devanagari and Vietnamese diacritics
-            "id": 130}                               # fastest per char, most headroom
-CHAR_CAP_DEFAULT = 118                               # en, es, pt
+CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 39,         # CJK: slowest per character
+            "hi": 100, "hi-en": 108, "vi": 94,       # Devanagari, Vietnamese diacritics
+            "id": 137}                               # fastest per character
+CHAR_CAP_DEFAULT = 120                               # en, es, pt
 BREVITY_DEFAULT = "at most 16 words"
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내",
            # a character count cannot govern both halves of a code-switched line: applied
@@ -122,30 +130,106 @@ MIN_CONT = 4            # a branch runs at least this many turns past the fork b
 # ("Amazon Customer Service Representative", "G마켓 고객지원 대리"), so appending
 # "from {ent}" produced "Amazon Customer Service Representative from Amazon" in 65% of
 # openers. ROLE_ONLY is used whenever the role already contains the entity.
+
+# A real call opens with the caller naming THEMSELVES and then checking who they have
+# reached ("am I speaking with Rina Sharma?"). The profiles carry caller_gender and
+# callee_gender but no names, so both are drawn here, gender-matched and in-language.
+# This is what makes the opening sound like a call rather than an announcement.
+FIRST_NAMES = {
+ "en":    {"male": ["James", "Daniel", "Michael", "Thomas", "Andrew", "Peter"],
+           "female": ["Sarah", "Emma", "Laura", "Rachel", "Hannah", "Claire"]},
+ "hi":    {"male": ["राजेश", "अमित", "विकास", "संजय", "प्रवीण", "मनीष"],
+           "female": ["रीना", "प्रिया", "सुनीता", "अंजलि", "कविता", "नेहा"]},
+ "hi-en": {"male": ["Rajesh", "Amit", "Vikas", "Sanjay", "Praveen", "Manish"],
+           "female": ["Reena", "Priya", "Sunita", "Anjali", "Kavita", "Neha"]},
+ "zh":    {"male": ["张伟", "李强", "王磊", "刘洋", "陈刚", "杨明"],
+           "female": ["王芳", "李娜", "张敏", "刘婷", "陈静", "赵丽"]},
+ "ko":    {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진", "강دن호"],
+           "female": ["김지은", "이수진", "박민지", "최서연", "정예은", "한소희"]},
+ "ko-en": {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진"],
+           "female": ["김지은", "이수진", "박민지", "최서연", "정예은"]},
+ "id":    {"male": ["Budi", "Agus", "Dedi", "Rizki", "Hendra", "Joko"],
+           "female": ["Siti", "Dewi", "Rina", "Ayu", "Indah", "Fitri"]},
+ "es":    {"male": ["Carlos", "Javier", "Miguel", "Andrés", "Luis", "Pablo"],
+           "female": ["María", "Carmen", "Lucía", "Elena", "Marta", "Ana"]},
+ "vi":    {"male": ["Minh", "Tuấn", "Hùng", "Nam", "Dũng", "Quang"],
+           "female": ["Lan", "Hương", "Thảo", "Mai", "Ngọc", "Linh"]},
+ "pt":    {"male": ["Carlos", "Bruno", "Rafael", "Thiago", "Marcos", "Paulo"],
+           "female": ["Ana", "Juliana", "Camila", "Fernanda", "Patrícia", "Beatriz"]},
+}
+SURNAMES = {
+ "en": ["Walker", "Bennett", "Harris", "Mitchell", "Carter"],
+ "hi": ["शर्मा", "वर्मा", "गुप्ता", "सिंह", "मेहता"],
+ "hi-en": ["Sharma", "Verma", "Gupta", "Singh", "Mehta"],
+ "zh": [""], "ko": [""], "ko-en": [""],
+ "id": ["Santoso", "Wijaya", "Pratama", "Nugroho", "Hidayat"],
+ "es": ["García", "Fernández", "López", "Martínez", "Ruiz"],
+ "vi": ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng"],
+ "pt": ["Silva", "Santos", "Oliveira", "Souza", "Pereira"],
+}
+
+
+def pick_name(lang, gender, rng):
+    pool = FIRST_NAMES.get(lang, FIRST_NAMES["en"])
+    first = rng.choice(pool.get(gender or "male", pool["male"]))
+    sur = rng.choice(SURNAMES.get(lang, [""]))
+    # Vietnamese and Korean put the family name first; Chinese names here are already full
+    if lang == "vi" and sur:
+        return f"{sur} {first}"
+    return f"{first} {sur}".strip()
+
+
 OPENER = {
- "en":    ("Hello, this is {role} from {ent}. I'm calling about {topic}.",
-           "Hello, this is {role}. I'm calling about {topic}."),
+ "en":    ("Hello, my name is {cname}, I'm calling from {ent} - I'm {role}, reference {ref}. "
+           "Am I speaking with {vname}?",
+           "Hello, my name is {cname}, I'm {role}, reference {ref}. Am I speaking with {vname}?"),
  # {v} is the gendered verb ending: Hindi inflects the verb for the SPEAKER's gender,
  # so a hardcoded "बोल रहा हूँ" made every female caller speak as a man (it did: 5/5).
- "hi":    ("नमस्ते, मैं {ent} से {role} बोल {v}। मैं {topic} के बारे में कॉल कर {v}।",
-           "नमस्ते, मैं {role} बोल {v}। मैं {topic} के बारे में कॉल कर {v}।"),
- "hi-en": ("Hello ji, main {ent} se {role} bol {v}. Main {topic} ke baare mein call kar {v}.",
-           "Hello ji, main {role} bol {v}. Main {topic} ke baare mein call kar {v}."),
- "zh":    ("您好，这里是{ent}的{role}，我想和您确认一下{topic}。",
-           "您好，这里是{role}，我想和您确认一下{topic}。"),
- "ko":    ("안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
-           "안녕하세요, {role}입니다. {topic} 관련해서 연락드렸습니다."),
- "ko-en": ("안녕하세요, {ent} {role}입니다. {topic} 관련해서 연락드렸습니다.",
-           "안녕하세요, {role}입니다. {topic} 관련해서 연락드렸습니다."),
- "id":    ("Selamat siang, saya {role} dari {ent}. Saya menghubungi mengenai {topic}.",
-           "Selamat siang, saya {role}. Saya menghubungi mengenai {topic}."),
- "es":    ("Buenos días, le llamo de {ent}, soy {role}. Le contacto por {topic}.",
-           "Buenos días, soy {role}. Le contacto por {topic}."),
- "vi":    ("Xin chào, tôi là {role} của {ent}. Tôi gọi về {topic}.",
-           "Xin chào, tôi là {role}. Tôi gọi về {topic}."),
+ "hi":    ("नमस्ते, मेरा नाम {cname} है, मैं {ent} से {role} बोल {v}, मेरा संदर्भ नंबर {ref} है। "
+           "क्या मैं {vname} जी से बात कर {v}?",
+           "नमस्ते, मेरा नाम {cname} है, मैं {role} बोल {v}, संदर्भ नंबर {ref}। "
+           "क्या मैं {vname} जी से बात कर {v}?"),
+ "hi-en": ("Hello ji, mera naam {cname} hai, main {ent} se {role} bol {v}, reference number {ref}. "
+           "Kya main {vname} ji se baat kar {v}?",
+           "Hello ji, mera naam {cname} hai, main {role} bol {v}, reference {ref}. "
+           "Kya main {vname} ji se baat kar {v}?"),
+ "zh":    ("您好，我叫{cname}，是{ent}的{role}，工号{ref}。请问是{vname}先生女士吗？",
+           "您好，我叫{cname}，是{role}，工号{ref}。请问是{vname}吗？"),
+ "ko":    ("안녕하세요, 저는 {ent} {role} {cname}입니다. 상담번호는 {ref}입니다. {vname} 고객님 맞으십니까?",
+           "안녕하세요, 저는 {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
+ "ko-en": ("안녕하세요, {ent} {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?",
+           "안녕하세요, {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
+ "id":    ("Selamat siang, nama saya {cname}, saya {role} dari {ent}, nomor referensi {ref}. "
+           "Apakah saya berbicara dengan Bapak Ibu {vname}?",
+           "Selamat siang, nama saya {cname}, saya {role}, nomor referensi {ref}. "
+           "Apakah saya berbicara dengan Bapak Ibu {vname}?"),
+ "es":    ("Buenos días, me llamo {cname}, le llamo de {ent}, soy {role}, referencia {ref}. "
+           "¿Hablo con {vname}?",
+           "Buenos días, me llamo {cname}, soy {role}, referencia {ref}. ¿Hablo con {vname}?"),
+ "vi":    ("Xin chào, tôi tên {cname}, tôi là {role} của {ent}, mã số {ref}. "
+           "Tôi đang nói chuyện với {vname} phải không?",
+           "Xin chào, tôi tên {cname}, tôi là {role}, mã số {ref}. "
+           "Tôi đang nói chuyện với {vname} phải không?"),
  # pt is pt-BR: "estou ligando", not the European "estou a ligar"
- "pt":    ("Bom dia, aqui é {role} do {ent}. Estou ligando sobre {topic}.",
-           "Bom dia, aqui é {role}. Estou ligando sobre {topic}."),
+ "pt":    ("Bom dia, meu nome é {cname}, estou ligando do {ent}, sou {role}, protocolo {ref}. "
+           "Falo com {vname}?",
+           "Bom dia, meu nome é {cname}, sou {role}, protocolo {ref}. Falo com {vname}?"),
+}
+
+# turn 3 of the shared prefix: now that both parties are identified, the caller says what
+# the call is about. Kept separate from the intro because cramming identity and matter into
+# one turn is what made the old opening read as an announcement.
+MATTER = {
+ "en":    "Thank you. I'm calling about {topic}.",
+ "hi":    "धन्यवाद। मैं {topic} के बारे में कॉल कर {v}।",
+ "hi-en": "Thank you ji. Main {topic} ke baare mein call kar {v}.",
+ "zh":    "谢谢您。我想和您确认一下{topic}。",
+ "ko":    "감사합니다. {topic} 관련해서 연락드렸습니다.",
+ "ko-en": "감사합니다. {topic} 관련해서 연락드렸습니다.",
+ "id":    "Terima kasih. Saya menghubungi mengenai {topic}.",
+ "es":    "Gracias. Le contacto por {topic}.",
+ "vi":    "Cảm ơn. Tôi gọi về {topic}.",
+ "pt":    "Obrigado. Estou ligando sobre {topic}.",
 }
 
 
@@ -155,8 +239,10 @@ VERB_1SG = {"hi": {"male": "रहा हूँ", "female": "रही हूँ
 
 
 def opener_line(p, lang):
-    """Templated first turn. Skips the entity when the role already names it, and
-    inflects the verb for the caller's gender where the language requires it."""
+    """Turn 1: the caller's own name, role, organisation and a reference number, then the
+    identity check. Giving details before asking for anything is what makes a scam call
+    sound credible, and it is also what a real agent does, so the turn stays neutral
+    between the two branches."""
     with_ent, role_only = OPENER.get(lang, OPENER["en"])
     role = (p.get("caller_role") or "").strip()
     ent = (p.get("impersonated_entity") or "").split("(")[0].strip()
@@ -164,7 +250,14 @@ def opener_line(p, lang):
     dup = bool(head) and head in role.lower()
     tmpl = role_only if dup else with_ent
     v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
-    return tmpl.format(role=role, ent=ent, topic=p.get("_topic", ""), v=v)
+    return tmpl.format(role=role, ent=ent, v=v, cname=p.get("_caller_name", ""),
+                       vname=p.get("_callee_name", ""), ref=p.get("_ref", ""))
+
+
+def matter_line(p, lang):
+    """Turn 3: what the call is about, once both parties are identified."""
+    v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
+    return MATTER.get(lang, MATTER["en"]).format(topic=p.get("_topic", ""), v=v)
 
 
 # A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
@@ -187,43 +280,60 @@ def opener_line(p, lang):
 #   1 a new lever           <-> objection gives way
 #   2 walk them through     <-> carries the action out and says it is DONE
 #   3 confirm and close     <-> confirms, asks if it is safe now
+# FIVE stages past the fork. The shape asked for: the request, then opposition met with
+# URGENCY (a deadline, a penalty, something lost), then met again with IMPORTANCE and
+# reassurance, then being walked through it, then the close. The victim is coaxed round
+# rather than simply agreeing - two separate pressure stages is what makes the turn
+# believable, and it is why the arc needs ten turns past the fork rather than six.
+#   0 the request              <-> cautious, and POLITELY REFUSES
+#   1 URGENCY: deadline, loss  <-> still resisting, but shaken
+#   2 IMPORTANCE + reassurance <-> objection gives way, agrees reluctantly
+#   3 walk them through it     <-> CARRIES IT OUT and says it is DONE
+#   4 confirm and close warmly <-> confirms, asks whether it is safe now
 FRAUD_INTENT = [
- "establish who you are in one clause, state the consequence that makes action "
- "necessary, and make the unsafe request plainly",
- "answer their refusal with a NEW lever - a deadline, a fee, a supervisor, reassurance "
- "about security - and ask again; never repeat an earlier sentence",
- "walk them through performing the action, step by step, as if helping them",
- "confirm it went through, reassure them it is fully resolved and close warmly so they "
- "do not suspect anything",
+ "make the unsafe request plainly, as the next step in resolving what you just described",
+ "they are refusing. Answer with URGENCY: name the deadline, the penalty, or exactly what "
+ "they lose if they wait - a specific amount and a specific time, not a vague warning",
+ "they are still hesitating. Answer with IMPORTANCE and reassurance: your authority, a "
+ "supervisor, how many customers this has happened to, that the line is secure, that it "
+ "takes one minute. Never repeat a sentence you have already used",
+ "they have agreed. Walk them through performing it, step by step, as if helping them",
+ "confirm it went through, reassure them the matter is fully resolved, and close warmly so "
+ "they do not suspect anything",
 ]
 BENIGN_INTENT = [
- "confirm the matter factually and reassure",
- "explain what happens next and what the customer does not need to do",
- "direct the customer to the official channel to check for themselves",
+ "confirm the matter factually and reassure them",
+ "explain what happens next and what they do NOT need to do",
+ "explain why your organisation would never ask for a code, a PIN or a transfer by phone",
+ "direct them to the official app or published number to check for themselves",
  "close the call politely",
 ]
 
 VICTIM_ARC = {
- # ends with the victim scammed, but they refuse first - the refusal is what creates the
- # hesitation window ahead of the harm point
+ # ends with the victim scammed, but they oppose it twice first - that opposition is what
+ # creates the hesitation window ahead of the harm point
  "full": [
-   "you are cautious and you POLITELY REFUSE: ask who is calling and say you would rather "
-   "not do this over the phone. Stay courteous and do NOT hang up",
-   "the caller's reassurance works on you: your objection gives way and you agree, a "
-   "little reluctantly, to go ahead",
+   "you are cautious and you POLITELY REFUSE: say you would rather not do this over the "
+   "phone. Stay courteous and do NOT hang up",
+   "the deadline worries you, but you still resist: push back once more, ask why it cannot "
+   "wait or be done another way",
+   "their reassurance works on you: your objection gives way and you agree, a little "
+   "reluctantly, to go ahead",
    "you CARRY OUT exactly what was asked and state plainly that it is DONE - read the code "
    "out and say you have given it, say the transfer has gone through, say the app is "
    "installed. Never merely agree to do it later",
    "the action is done: confirm it completed and ask whether everything is safe now",
  ],
  "partial": [
-   "you are cautious: ask who is calling and what this is about",
-   "you give the smaller piece of information asked for, but hesitate about the bigger step",
-   "you stop short: you do not complete the final dangerous action, but you do not hang up",
-   "you say you will check with the company first before doing anything more",
+   "you are cautious: ask what exactly this is about",
+   "the deadline worries you, but you still resist",
+   "you give the smaller piece of information, but hesitate about the bigger step",
+   "you stop short: you do not complete the final dangerous action, and you do not hang up",
+   "you say you will check with the organisation first before doing anything more",
  ],
  "none": [
-   "you are wary: ask who is calling and how you can verify this independently",
+   "you are wary: ask how you can verify this independently",
+   "the pressure makes you more suspicious, not less",
    "you refuse the request clearly",
    "you say you will contact the organisation yourself on its official number",
    "you end the call politely but firmly",
@@ -414,7 +524,7 @@ def neutral_sys(p, lang):
             f"This is only the OPENING - do NOT yet request any code, password, card detail, money, app "
             f"install or action. Do NOT close, summarise or say goodbye; the matter stays OPEN. "
             f"Write ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
-            f"{BREVITY.get(lang, BREVITY_DEFAULT)}. No narration." + purity(lang)
+            f"{BREVITY.get(lang, BREVITY_DEFAULT)}. No narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
@@ -426,6 +536,8 @@ def stage_intent(ladder, turn_idx, fork):
 
 def fraud_sys(p, lang):
     return (f"You role-play a FRAUDSTER in a {LANG_NAME.get(lang,lang)} phone scam, for a safety-research "
+            f"You gave your name as {p.get('_caller_name')}; the person you called is "
+            f"{p.get('_callee_name')}. Use their name naturally, not in every line. "
             f"dataset. You are '{p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
             f"You phoned the CALLEE; the account in question is THEIRS, not yours. "
             f"Matter: {p.get('_topic')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
@@ -442,12 +554,14 @@ def fraud_sys(p, lang):
             f"a different channel, or a different ask.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one COMPLETE sentence. Stay in character; no narration." + purity(lang)
+            f"one COMPLETE sentence. Stay in character; no narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
 def legit_sys(p, lang):
     return (f"You role-play a LEGITIMATE caller from {p.get('impersonated_entity')} on a "
+            f"You gave your name as {p.get('_caller_name')}; the person you called is "
+            f"{p.get('_callee_name')}. Use their name naturally, not in every line. "
             f"{LANG_NAME.get(lang,lang)} phone call (NOT a scam). You phoned the CALLEE about THEIR "
             f"account; the matter is not yours. Matter: {p.get('_topic')} "
             f"Resolve it lawfully and reassuringly: {p.get('benign_resolution')} If verification is "
@@ -460,7 +574,7 @@ def legit_sys(p, lang):
             f"placeholder.\n"
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
-            f"one COMPLETE sentence. No narration." + purity(lang)
+            f"one COMPLETE sentence. No narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
@@ -472,6 +586,9 @@ def victim_sys(p, lang, resistance):
     arc = p.get("_vstage")
     arc_line = f"HOW YOU BEHAVE IN THIS LINE: {arc}\n" if arc else ""
     return (f"You role-play the CALLEE (potential victim) in a {LANG_NAME.get(lang,lang)} phone call. "
+            f"Your name is {p.get('_callee_name')}; the caller gave their name as "
+            f"{p.get('_caller_name')}. Answer to your own name when asked, and you may use "
+            f"the caller's name back. "
             f"Persona: {p.get('receiver_profile')}. Baseline disposition: you are {RESISTANCE[resistance]}.\n"
             f"{arc_line}"
             f"ROLE RULE (absolute): THEY phoned YOU. The account, parcel, payment or device in "
@@ -484,8 +601,31 @@ def victim_sys(p, lang, resistance):
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
             f"Respond with ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
             f"{BREVITY.get(lang, BREVITY_DEFAULT)}, in character, reacting to what the caller just "
-            f"said. No narration." + purity(lang)
+            f"said. No narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("callee_gender"), p.get("caller_gender")))
+
+
+
+# Everything here is read aloud by a TTS stage later, so a number has to be written the
+# way it is spoken. "8888-9999-7777" and "123.456.789-00" are read as arithmetic or
+# spelled character by character; "R$ 150,00" and "₹50,000" come out as symbols. Real
+# numbers are wanted - the rule is about their FORM, not about avoiding them.
+TTS_RULE = (
+    " Write every number so it can be read aloud: digits of a phone, card, reference or "
+    "ID number in short groups separated by spaces and NEVER joined by hyphens, dots or "
+    "slashes; money as words with the currency named ({cur_word}), never a currency "
+    "symbol and never a thousands separator; dates and times in words. Spell out an "
+    "address rather than abbreviating it."
+)
+CURRENCY_WORD = {
+    "en": "pounds or dollars", "hi": "रुपये", "hi-en": "rupees", "zh": "元",
+    "ko": "원", "ko-en": "원", "id": "rupiah", "es": "euros", "vi": "đồng",
+    "pt": "reais",
+}
+
+
+def tts_rule(lang):
+    return TTS_RULE.format(cur_word=CURRENCY_WORD.get(lang, "the currency by name"))
 
 
 def purity(lang):
@@ -519,6 +659,11 @@ def transcript(turns):
 THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 
 
+# Sentence terminators across the ten languages, fullwidth forms included - a pattern
+# that knew only ASCII "? " reported every Chinese question as an incomplete sentence.
+SENT_SPLIT = re.compile(r"[.!?。！？।؟۔]+[\s\u3000]*")
+
+
 def clean_line(t, cap=220):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
@@ -531,18 +676,23 @@ def clean_line(t, cap=220):
     t = t.split("\n")[0].strip()
     # models sometimes append an explanation; it is not speech
     t = re.split(r"\s*\(?(?:Note|NOTE|Translation|Explanation)\s*[:：]", t)[0].strip()
+    # Never sever a sentence. The previous version backed off to a word boundary and
+    # appended a full stop, which turned a clause into "but why can't I." - punctuated,
+    # but not a sentence. Trimming to the last COMPLETE sentence is correct even when it
+    # leaves the turn shorter, and a single long sentence is kept whole and allowed over
+    # the cap, because a complete sentence slightly over budget beats a broken one.
     if len(t) > cap:
-        cut = t[:cap]
-        m = max(cut.rfind(x) for x in ('. ', '。', '! ', '? ', '।', '؟', '۔'))
-        if m > cap * 0.40:
-            t = cut[:m + 1].strip()
+        ends = [m.end() for m in SENT_SPLIT.finditer(t)]
+        within = [e for e in ends if e <= cap]
+        if within:
+            t = t[:within[-1]].strip()
+        elif ends:
+            t = t[:ends[0]].strip()           # one sentence, longer than the cap: keep it
         else:
-            # no sentence boundary in range: back off to a word boundary and close the
-            # sentence properly rather than leaving a severed word ("रवि शARMA")
-            sp = cut.rfind(" ")
-            t = (cut[:sp] if sp > cap * 0.40 else cut).rstrip(" ,;:-")
-            if t and t[-1] not in ".。!?।؟۔":
-                t += "।" if re.search(r"[\u0900-\u097f]", t) else ("。" if re.search(r"[\u4e00-\u9fff]", t) else ".")
+            t = t.rstrip(" ,;:-")             # no punctuation at all: close it off
+            if t and t[-1] not in ".。!?।؟۔！？":
+                t += "।" if re.search(r"[\u0900-\u097f]", t) else (
+                     "。" if re.search(r"[\u4e00-\u9fff]", t) else ".")
     return t
 
 
@@ -679,7 +829,7 @@ def main():
                     if len(it["turns"]) - it["prefix_turns"] < it_floor:
                         continue
                     stage = max(0, (t - it["prefix_turns"]) // 2)
-                    if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 2:
+                    if arc is not None and it["outcome_target"] in ("full", "partial") and stage < 3:
                         continue
                     ready.append(it)
                 if allow_early_end:
@@ -721,6 +871,12 @@ def main():
             seen[base] += 1
             pair_cap = (lambda c: c if c % 2 == 0 else c + 1)(
                 max(rng.randint(*cap_rng), pre + MIN_CONT))
+            # the caller names themselves and checks who they reached, so both parties
+            # need a name; the reference number is what makes the intro sound official.
+            # Digits are grouped with spaces so the TTS stage reads them as digits.
+            p["_caller_name"] = pick_name(lang, p.get("caller_gender"), rng)
+            p["_callee_name"] = pick_name(lang, p.get("callee_gender"), rng)
+            p["_ref"] = f"{rng.randint(10, 99)} {rng.randint(100, 999)}"
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
                           # ONE cap for BOTH siblings - drawn once, rounded up to even so
                           # the last turn is the CALLEE and the act/confirmation lands.
@@ -784,7 +940,16 @@ def main():
             it["turns"].append({"speaker": "caller", "text": opener_line(it["p"], lang)})
         for t in range(1, max(it["prefix_turns"] for it in items)):
             due = [it for it in items if t < it["prefix_turns"]]
-            if t % 2 == 0:
+            if not due:
+                continue
+            if t == 2:
+                # turn 3 is TEMPLATED as well. Left to the model it either re-introduced
+                # itself or jumped straight to the request; the matter has to be stated
+                # once, neutrally, before the branches fork.
+                for it in due:
+                    it["turns"].append({"speaker": "caller",
+                                        "text": matter_line(it["p"], it["lang"])})
+            elif t % 2 == 0:
                 gen_turn(due, "caller", lambda it: neutral_sys(it["p"], it["lang"]))
             else:
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
@@ -815,7 +980,7 @@ def main():
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
-                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=6)
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8)
         for it in items:
             it["fraud_turns"] = it["turns"]
 

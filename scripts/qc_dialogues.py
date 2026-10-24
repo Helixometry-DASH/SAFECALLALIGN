@@ -62,6 +62,25 @@ WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
 
 
 
+# Everything here is spoken by a TTS stage later, so a number must be written the way it
+# is read. These forms are the ones that come out wrong: digit runs joined by hyphens,
+# dots or slashes are read as arithmetic or spelled out character by character, and a
+# currency symbol beside digits is read as a symbol. Real numbers are wanted - this is
+# about their form only.
+TTS_BAD = re.compile(
+    r"\d[\d\s]*[-\u2013/.]\d{2,}"            # 8888-9999-7777, 123.456.789-00, 12/05
+    r"|[₹$¥₩€£]\s*\d"                           # ₹50,000, R$ 150,00
+    r"|\bR\$\s*\d"
+    r"|\d{1,3}(?:,\d{3})+"                      # 50,000 - a thousands separator
+    r"|\b[A-Z]{2,}\d{3,}"                       # ABC12345 run together
+)
+
+
+def tts_unsafe(text):
+    """A spoken line whose numbers would not survive text-to-speech."""
+    return bool(TTS_BAD.search(text))
+
+
 NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
 ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 
@@ -73,7 +92,7 @@ ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 # ~4.5 chars/s for Chinese and Korean.
 CJK_RATE = {"zh": 4.5, "ko": 4.5, "ko-en": 4.5}
 WORD_RATE = 2.5
-DURATION_LIMIT = 90.0
+DURATION_LIMIT = 135          # raised from 90: the longer coax arc is wanted.0
 
 
 def est_seconds(rec):
@@ -164,6 +183,8 @@ def check_lang(lang, rows, near_thr):
                 wl = WRONG_LANG.get(lang)
                 if wl and re.search(wl, tx):
                     rep["wrong_language"] += 1
+                if tts_unsafe(tx):
+                    rep["tts_unsafe_number"] += 1
                 if ROLEPREFIX.match(tx):
                     rep["role_prefix_leak"] += 1
                 if NARRATION.search(tx):
@@ -285,7 +306,7 @@ def main():
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
-            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed"]
+            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
