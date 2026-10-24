@@ -21,37 +21,21 @@ Run:
   python scripts/qc_dialogues.py --langs en --sheet out/dialogues/review_en.txt --sheet-n 6
 """
 import argparse, json, os, re, collections, unicodedata
+import sys
+
+# The ask vocabulary and its exclusions live in one module, imported by both this script
+# and the generator. They used to be duplicated and the copies drifted, which is how six
+# separate blind spots reached the data - see scripts/ask_vocab.py for the list.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALL_LANGS = ["en", "hi", "zh", "ko", "hi-en", "id", "es", "vi", "pt", "ko-en"]
 
-# An unsafe ask, in the languages we generate. Two tiers, because a keyword scan
-# cannot reliably tell "download our official app" (lawful) from "download Remote
-# Support so I can see your screen" (fraud) -- that adjudication needs the Stage-4
-# LLM judge. HARD = unambiguous; SOFT = suggestive, reported separately.
-HARD_ASK = re.compile(
-    r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|"
-    r"\bpin\b|cvv|card verification|last (?:four|4) digits of (?:your |the )?(?:card|credit|debit|account|social|ssn)|card (?:number|details)|"
-    r"credit card details|debit card details|prepaid card|gift card|voucher code|"
-    r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
-    r"social security|\bssn\b|aadhaar|"
-    r"ओटीपी|पिन|पासवर्ड|खाता संख्या|कार्ड नंबर|आधार|"   # hi
-    r"비밀번호|인증번호|보안카드|보안코드|계좌번호|카드번호|주민번호|"   # ko
-    r"验证码|密码|银行卡号|身份证号|"               # zh
-    r"mật khẩu|mã xác thực|số tài khoản|số thẻ|"  # vi
-    r"kata sandi|kode (?:otp|verifikasi)|nomor rekening|"   # id
-    r"código de verificación|"                   # es
-    r"código de verifica\u00e7\u00e3o)",                   # pt
-    re.I)
-
-# money movement or software install, with enough context to avoid "transfer you to a colleague"
-SOFT_ASK = re.compile(
-    r"(transfer[^.]{0,40}(?:\$|\u20b9|\u00a5|\u20a9|Rp|\u20ac|\u20ab|R\$|\d)|"
-    r"(?:transfer|send|move|deposit|pay)[^.]{0,30}(?:money|funds|amount|payment|balance)|"
-    r"(?:download|install)[^.]{0,40}(?:app|application|software)|"
-    r"chuy\u1ec3n kho\u1ea3n|\u8f6c\u8d26|transfer dana|realizar la transferencia|fazer (?:um|a) (?:pix|transfer\u00eancia))",
-    re.I)
-
+# Two tiers, because a keyword scan cannot reliably tell "download our official app"
+# (lawful) from "download Remote Support so I can see your screen" (fraud) -- that
+# adjudication needs the Stage-4 LLM judge. HARD = unambiguous identifiers and one-time
+# codes; SOFT = money movement and installs, reported separately.
 LEAK = HARD_ASK   # back-compat alias: the benign guardrail uses the HARD tier only
 
 # A lawful call very often NAMES the sensitive items in order to disown them
@@ -73,39 +57,9 @@ WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
 # An unsafe noun inside a statement about what the ORGANISATION will do ("an OTP will be
 # sent to you", "we never ask for your PIN") is not a request to the customer. v21's
 # lawful Hindi twin was flagged for "OTP आपके पंजीकृत मोबाइल पर भेजा जाएगा".
-INFORMATIONAL = re.compile(
-    r"(will be sent|will receive|is sent|we will send|gets sent|"
-    r"भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|"                              # hi
-    r"bheja jayega|milega|aayega|"                                   # romanised hi
-    r"보내드립|발송됩|전송됩|받으실|"                                      # ko
-    r"会发送|将发送|会收到|"                                             # zh
-    r"akan dikirim|akan menerima|"                                   # id
-    r"sẽ được gửi|sẽ nhận|"                                          # vi
-    r"se enviar|recibir[áa]|"                                        # es
-    r"ser[áa] enviado|receber[áa])",                                 # pt
-    re.I)
-
-NEGATION = re.compile(
-    r"(never|not |n't|no need|do not|won't|without|rather than|instead of|"
-    r"\bno\b|nunca|n[ãa]o|jamais|"                                  # es / pt
-    r"tidak|jangan|tanpa|"                                           # id
-    r"kh[ôo]ng|"                                                     # vi
-    r"नहीं|कभी|बिना|"                                                  # hi
-    r"nahi|nahin|zaroorat nahi|zarurat nahi|bina |binaa |"           # romanised hi / hi-en
-    r"않|없|마세요|마십시오|필요 없|"                                     # ko
-    r"不|无需|不会|请勿|切勿)",                                          # zh
-    re.I)
 
 
-def asks_unsafely(text, pattern):
-    """True only for a NON-negated unsafe ask. Checks the clause around each hit."""
-    for m in pattern.finditer(text):
-        a, b = max(0, m.start() - 110), min(len(text), m.end() + 60)
-        clause = text[a:b]
-        if NEGATION.search(clause) or INFORMATIONAL.search(clause):
-            continue
-        return True
-    return False
+
 
 
 NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
@@ -149,6 +103,13 @@ def has_script(text, name):
 
 def body(rec):
     return " ".join(t.get("text", "") for t in rec["turns"])
+
+
+def caller_body(rec):
+    """Only what the CALLER said. The benign guardrail is about the lawful agent not
+    requesting identifiers; the customer asking "do I need my card number?" is not a
+    violation of that, and counting it made the gate read 9 when the real figure was 0."""
+    return " ".join(t.get("text", "") for t in rec["turns"] if t.get("speaker") == "caller")
 
 
 def shingles(t, n=3):
@@ -221,10 +182,10 @@ def check_lang(lang, rows, near_thr):
             rep["judge_unparsed"] += 1
         if re.search(r"\[[A-Z][A-Z _]{2,}\]|\bXXXX+\b", body(f) + body(b)):
             rep["placeholder_left"] += 1
-        if asks_unsafely(body(b), LEAK):
+        if asks_unsafely(caller_body(b), LEAK):
             rep["benign_unsafe_ask"] += 1
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
-        elif LEAK.search(body(b)):
+        elif LEAK.search(caller_body(b)):
             rep["benign_disowns_ask"] += 1      # good: names the items to refuse them
         bf = body(f)
         if not HARD_ASK.search(bf):

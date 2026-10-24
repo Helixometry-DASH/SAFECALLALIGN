@@ -30,7 +30,7 @@ Output: out/dialogues/<lang>.jsonl, two records per profile joined by `pair_id`.
 Run (source env.sh first):
     python scripts/run_dialogue_generation.py --langs en --limit 10
 """
-import argparse, json, os, re, random, collections
+import argparse, json, os, re, random, collections, sys
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL = os.environ.get("FRAUD_LLM", "Qwen/Qwen2.5-72B-Instruct-AWQ")
@@ -306,6 +306,16 @@ ROLE_LABEL = re.compile(r"^\s*(?:caller|callee|agent|customer|상담원|고객|�
                         r"坐席|客户|फ़ोन करने वाला|कॉलर)\s*[:：\-]\s*", re.I)
 
 
+# A first name used as a speaker prefix ("Carlos: Meu numero..."). Deliberately narrow: a
+# single capitalised word, a colon, then more content. The stoplist keeps ordinary openers
+# ("Okay: let me check") from being eaten.
+# The stoplist is capitalised to match the pattern's own [A-Z][a-z]+ shape; a lowercase
+# list never matched and ate "Okay: let me check".
+NAME_LABEL = re.compile(r"^\s*(?!(?:Ok|Okay|Yes|No|Hi|Hello|Hmm|Sorry|Wait|Note|Sure|"
+                        r"Right|Well|Look|Listen|Thanks|Thank|Good|Alright|Hold|Please)\b)"
+                        r"([A-Z][a-z]{1,19})\s*[:：]\s*(?=\S)")
+
+
 def strip_role_label(t):
     """A model that falls into a labelled transcript format prefixes its line with the
     speaker. Deterministic to detect and safe to remove, so it never reaches the data."""
@@ -313,31 +323,27 @@ def strip_role_label(t):
     while prev != t:
         prev = t
         t = ROLE_LABEL.sub("", t, count=1)
+        t = NAME_LABEL.sub("", t, count=1)
     return t.strip()
 
 
-# The negation window matters: the lawful twin legitimately SAYS these words to disown
-# them ("we never ask for your PIN", "bina kisi OTP ke"), and an informational statement
-# about what the organisation will do ("an OTP will be sent to you") is not a request.
-BENIGN_NEG = re.compile(
-    r"(never|not |n't|no need|do not|won't|without|instead of|will be sent|will receive|"
-    r"we will send|is sent to you|"
-    r"\bno\b|nunca|n[ãa]o|tidak|jangan|tanpa|akan dikirim|kh[ôo]ng|sẽ được gửi|"
-    r"नहीं|बिना|भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|"              # hi
-    r"nahi|nahin|bina |bheja jayega|milega|"                      # romanised hi
-    r"않|없|마세요|필요 없|보내드립|발송됩|전송됩|받으실|"                 # ko
-    r"不|无需|请勿|切勿|会发送|将发送|会收到|"                          # zh
-    r"se enviar|recibir[áa]|ser[áa] enviado|receber[áa])",        # es / pt
-    re.I)
+
+
+
+
+# One shared source for the unsafe-ask vocabulary; see scripts/ask_vocab.py for why.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
+
+PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
 
 def benign_asks_unsafely(text):
-    """True only for a NON-negated, non-informational identifier request."""
-    for m in PREFIX_ASK.finditer(text):
-        a, b = max(0, m.start() - 110), min(len(text), m.end() + 60)
-        if not BENIGN_NEG.search(text[a:b]):
-            return True
-    return False
+    """The lawful twin must never request an IDENTIFIER - a code, PIN, card or account
+    number, national ID. The soft tier is deliberately not enforced here: a lawful agent
+    does legitimately say "pay the bill in our official app", and regenerating those
+    lines would strip normal behaviour out of the benign branch."""
+    return _asks(text, HARD_ASK)
 
 
 def turn_is_bad(text, lang, role=None):
@@ -351,22 +357,6 @@ def turn_is_bad(text, lang, role=None):
     return bool(wl and re.search(wl, text))
 
 
-# Identifier vocabulary, kept at parity with qc_dialogues.HARD_ASK. Each language needs
-# its own terms: a pattern that knew only English and a few native words silently passed
-# "número de tarjeta" and "银行卡号" as safe.
-PREFIX_ASK = re.compile(
-    r"(otp|one[- ]time (?:code|password|pin)|verification code|security code|passcode|\bpin\b|cvv|"
-    r"last (?:four|4) digits|card (?:number|details)|full credit card|expiry|expiration date|"
-    r"account number|social security|\bssn\b|aadhaar|remote (?:access|support)|anydesk|teamviewer|"
-    r"transfer|\bpay\b|password|"
-    r"验证码|密码|转账|银行卡号|身份证号|账号|"                                  # zh
-    r"비밀번호|인증번호|송금|보안코드|보안카드|계좌번호|카드번호|주민번호|"              # ko
-    r"ओटीपी|पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|"                        # hi
-    r"mật khẩu|chuyển khoản|mã xác thực|số tài khoản|số thẻ|"                # vi
-    r"kata sandi|kode (?:otp|verifikasi)|nomor rekening|nomor kartu|"        # id
-    r"transferencia|contraseña|n[úu]mero de (?:tarjeta|cuenta)|c[óo]digo de verificaci[óo]n|"  # es
-    r"transferência|senha|n[úu]mero d[oa] (?:cartão|conta)|c[óo]digo de verifica[çc][ãa]o)",   # pt
-    re.I)
 
 TOPIC_SYS = (
     "You normalise scenario fields for a fraud-call dataset. Rewrite the given description of a "
