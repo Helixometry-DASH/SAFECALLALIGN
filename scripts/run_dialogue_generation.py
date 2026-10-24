@@ -58,8 +58,12 @@ PREFIX_BY_PACE = {"fast": (1, 2), "moderate": (2, 3), "slow": (3, 4)}
 # CJK carries more speech time per character, so those languages get fewer turns.
 CAP_TURNS = (11, 14)   # v10 value; 12-15 lengthened English calls 56s -> 60s
 CAP_TURNS_BY_LANG = {"zh": (10, 12), "ko": (10, 12), "ko-en": (10, 11)}
-CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40}        # CJK: characters
-CHAR_CAP_DEFAULT = 120                               # Latin/Devanagari: ~15-18 words
+# Qwen3 writes ~20% longer utterances than Qwen2.5 at the same max_tokens, so the old
+# Latin cap of 120 stopped binding and 13 calls ran past 90 s (hi-en 84 s mean, vi 80 s).
+# CJK was unaffected because its cap already bound. Caps retuned for Qwen3.
+CHAR_CAP = {"zh": 42, "ko": 40, "ko-en": 40,       # CJK: characters
+            "hi-en": 85, "vi": 85}                  # the two longest Latin-script varieties
+CHAR_CAP_DEFAULT = 95                                # Latin/Devanagari: ~12-14 words
 BREVITY = {"zh": "最多25个字", "ko": "25자 이내", "ko-en": "25자 이내"}
 # The hi vs hi-en and ko vs ko-en contrast is a core property of the dataset, so a
 # MONOLINGUAL language must not drift into English. Real organisation names are proper
@@ -83,7 +87,7 @@ PURITY = ("Write ENTIRELY in {ln}. Do not mix in English words or Latin script, 
           "exception: a real organisation's name (a bank, agency, courier, app) stays as it "
           "is normally written. Everything else - account, code, verification, transfer, "
           "password - must be the {ln} word. Never write a note, label or explanation.")
-BREVITY_DEFAULT = "at most 15 words"
+BREVITY_DEFAULT = "at most 12 words"
 
 # Token budget per utterance, scaled by script. Measured on Qwen2.5's tokenizer:
 # Devanagari costs 0.74 tokens/char against Latin's 0.24, so one flat max_tokens=48
