@@ -29,9 +29,16 @@ OUT = os.path.join(HERE, "out", "feedback", "responses.jsonl")
 
 
 def est_seconds(turns, lang):
-    if lang in CJK:
-        return round(sum(len(re.sub(r"\s", "", t["text"])) for t in turns) / 4.5)
-    return round(sum(len(t["text"].split()) for t in turns) / 2.5)
+    """Counted per script, not per language: a code-switched ko-en line is mostly Latin,
+    and charging those characters the Hangul rate overstated one call by 66 seconds."""
+    total = 0.0
+    for t in turns:
+        tx = t["text"]
+        dense = len(re.findall(r"[\uac00-\ud7af\u4e00-\u9fff\u3040-\u30ff]", tx))
+        words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏḀ-ỿ\u0900-\u097f]+", tx)   # incl. Vietnamese U+1E00-U+1EFF
+        digits = len(re.findall(r"\d", tx))
+        total += dense / 4.5 + len(words) / 2.5 + digits / 3.0
+    return round(total)
 
 
 def load(data_dir, per_lang):

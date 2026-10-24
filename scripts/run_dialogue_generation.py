@@ -76,8 +76,12 @@ CAP_TURNS = (14, 16)
 # hi-en and ko-en write long: at 16 turns they reached 150s and 137s against a 130s
 # allowance, while the other eight languages stayed under 125s. The arc needs a 4-turn
 # prefix plus five two-turn stages, so 14 is the floor - these two are pinned there.
-CAP_TURNS_BY_LANG = {"hi-en": (14, 14), "ko-en": (14, 14)}
-CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 36,         # CJK: slowest per character
+# hi-en writes long and is pinned to the arc's 14-turn floor. ko-en was pinned too, on a
+# duration reading that turned out to be wrong - its calls are mostly Latin and the old
+# all-characters-are-Hangul estimate inflated them by up to 66 seconds - so it is back to
+# the normal range.
+CAP_TURNS_BY_LANG = {"hi-en": (14, 14)}
+CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 39,         # CJK: slowest per character
             # hi-en, ko-en and vi overran the 130s allowance in v28 (147, 139, 132),
             # so their caps come down; the others were all under 125 and are unchanged.
             "hi": 100, "hi-en": 94, "vi": 90,        # Devanagari, Vietnamese diacritics
@@ -687,8 +691,18 @@ def speakable_numbers(t, lang):
         word = words.get(lang, words["_"])
         # the capture must include any decimal part, or "€1.250,50" leaves ",50"
         # stranded after the currency word ("1250 euros,50")
-        t = re.sub(re.escape(sym) + r"\s?((?:\d[\d ]*)?\d(?:[,.]\d{1,2})?)",
-                   lambda mt: f"{mt.group(1)} {word}", t)
+        # Korean and Chinese write amounts as "500만원" or "8000元" - the unit and the
+        # currency are already part of the number. Appending the word there produced
+        # "500 원 만원". When a CJK numeral unit or the currency character already
+        # follows, the symbol is simply dropped.
+        def _sub(mt):
+            tail = t[mt.end():mt.end() + 3]
+            # literal characters, not escapes: I typed U+CCA9 for 천 and it is 첩,
+            # so the class silently failed instead of erroring
+            if re.match("[万千亿兆만천억조원元]", tail or ""):
+                return mt.group(1)
+            return f"{mt.group(1)} {word}"
+        t = re.sub(re.escape(sym) + r"\s?((?:\d[\d ]*)?\d(?:[,.]\d{1,2})?)", _sub, t)
     return re.sub(r"\s{2,}", " ", t).strip()
 
 
