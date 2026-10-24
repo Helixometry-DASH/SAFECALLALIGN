@@ -72,6 +72,8 @@ PREFIX_BY_PACE = {"fast": (4, 4), "moderate": (4, 4), "slow": (4, 4)}
 # language from the measured speech rate (seconds per char x turn, calibrated on v15),
 # because that rate varies more than fourfold - zh 0.234 against id 0.061 - so one global
 # cap cannot hold any budget. Each is sized to land near 125s at 15 turns.
+DURATION_BUDGET = 130     # seconds of speech; the allowance agreed for a call
+MIN_TURNS_FOR_ARC = 14    # 4-turn prefix + five two-turn stages; the act lands by here
 CAP_TURNS = (14, 16)
 # hi-en and ko-en write long: at 16 turns they reached 150s and 137s against a 130s
 # allowance, while the other eight languages stayed under 125s. The arc needs a 4-turn
@@ -80,11 +82,11 @@ CAP_TURNS = (14, 16)
 # duration reading that turned out to be wrong - its calls are mostly Latin and the old
 # all-characters-are-Hangul estimate inflated them by up to 66 seconds - so it is back to
 # the normal range.
-CAP_TURNS_BY_LANG = {"hi-en": (14, 14)}
+CAP_TURNS_BY_LANG = {"hi-en": (14, 14), "vi": (14, 14)}
 CHAR_CAP = {"zh": 36, "ko": 43, "ko-en": 39,         # CJK: slowest per character
             # hi-en, ko-en and vi overran the 130s allowance in v28 (147, 139, 132),
             # so their caps come down; the others were all under 125 and are unchanged.
-            "hi": 100, "hi-en": 94, "vi": 90,        # Devanagari, Vietnamese diacritics
+            "hi": 100, "hi-en": 94, "vi": 86,        # Devanagari, Vietnamese diacritics
             "id": 137}                               # fastest per character
 CHAR_CAP_DEFAULT = 120                               # en, es, pt
 BREVITY_DEFAULT = "at most 16 words"
@@ -452,6 +454,7 @@ def strip_role_label(t):
 
 # One shared source for the unsafe-ask vocabulary; see scripts/ask_vocab.py for why.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
@@ -1137,6 +1140,23 @@ def main():
                 it["fraud_turns"] = it["fraud_turns"][:len(it["benign_turns"])]
                 trimmed += 1
         print(f"[dlg]   lengths reconciled: {trimmed}/{len(items)} pairs trimmed", flush=True)
+
+        # ---- hold the spoken-duration budget deterministically ----
+        # Per-turn caps and a turn count bound the EXPECTED duration, not the worst case:
+        # one v32 Vietnamese call reached 145s because its sentences all ran long. The arc
+        # completes by turn 14 - the act lands at stage 3 - so trailing pairs above that
+        # floor are confirm-and-close and can go. Both siblings are trimmed together to
+        # keep their lengths equal.
+        shortened = 0
+        for it in items:
+            while (len(it["fraud_turns"]) > MIN_TURNS_FOR_ARC
+                   and est_seconds(it["fraud_turns"]) > DURATION_BUDGET):
+                it["fraud_turns"] = it["fraud_turns"][:-2]
+                it["benign_turns"] = it["benign_turns"][:len(it["fraud_turns"])]
+                shortened += 1
+        if shortened:
+            print(f"[dlg]   duration trim: {shortened} pairs shortened to fit "
+                  f"{DURATION_BUDGET}s", flush=True)
 
         # ---- critique-and-revise (SDSD / arXiv 2609.33362 pattern) ----
         # Recent work converges on generate -> critique -> revise, with the critique aimed at

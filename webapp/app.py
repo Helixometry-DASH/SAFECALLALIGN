@@ -9,10 +9,12 @@ so it runs under any python3 without installing anything.
 
 Responses append to out/feedback/responses.jsonl, one JSON object per rated sample.
 """
-import argparse, json, os, re, datetime, threading
+import argparse, json, os, re, sys, datetime, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(HERE, "scripts"))
+from speech_time import est_seconds  # noqa: E402
 LANG_NAME = {
     "en": ("English", "English"), "hi": ("Hindi", "हिन्दी"), "zh": ("Chinese", "中文"),
     "ko": ("Korean", "한국어"), "hi-en": ("Hinglish", "Hinglish (हिंदी + English)"),
@@ -28,17 +30,6 @@ VERSION = ""   # which dialogue set is being served
 OUT = os.path.join(HERE, "out", "feedback", "responses.jsonl")
 
 
-def est_seconds(turns, lang):
-    """Counted per script, not per language: a code-switched ko-en line is mostly Latin,
-    and charging those characters the Hangul rate overstated one call by 66 seconds."""
-    total = 0.0
-    for t in turns:
-        tx = t["text"]
-        dense = len(re.findall(r"[\uac00-\ud7af\u4e00-\u9fff\u3040-\u30ff]", tx))
-        words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏḀ-ỿ\u0900-\u097f]+", tx)   # incl. Vietnamese U+1E00-U+1EFF
-        digits = len(re.findall(r"\d", tx))
-        total += dense / 4.5 + len(words) / 2.5 + digits / 3.0
-    return round(total)
 
 
 def load(data_dir, per_lang):

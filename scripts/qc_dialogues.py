@@ -27,6 +27,7 @@ import sys
 # and the generator. They used to be duplicated and the copies drifted, which is how six
 # separate blind spots reached the data - see scripts/ask_vocab.py for the list.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from speech_time import est_seconds  # noqa: E402
 from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely  # noqa: E402
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -99,29 +100,6 @@ WORD_RATE = 2.5
 DURATION_LIMIT = 135          # raised from 90: the longer coax arc is wanted.0
 
 
-def est_seconds(turns, lang=None):
-    """Spoken duration, counted per script rather than per language.
-
-    Accepts either a record (the QC passes one) or a list of turns (the webapp and the
-    ad-hoc checks pass that), because the rate now depends on the script in each line and
-    not on the language at all, so `lang` is accepted and ignored.
-
-    Treating every character in a ko-en line as Hangul inflated one v30 call from 81s to
-    147s - it was 74% Latin, and a Latin character is far quicker to say than a Hangul
-    syllable. A code-switched line is part dense script and part sparse words, so each
-    part is counted at its own rate: CJK and Hangul syllables at 4.5 per second, Latin
-    and Devanagari words at 2.5 per second, bare digits at 3 per second.
-    """
-    if isinstance(turns, dict) and "turns" in turns:
-        turns = turns["turns"]
-    total = 0.0
-    for x in turns:
-        tx = x["text"] if isinstance(x, dict) else str(x)
-        dense = len(re.findall(r"[\uac00-\ud7af\u4e00-\u9fff\u3040-\u30ff]", tx))
-        words = re.findall(r"[A-Za-zÀ-ÖØ-öø-ÿĀ-ɏḀ-ỿ\u0900-\u097f]+", tx)   # incl. Vietnamese U+1E00-U+1EFF
-        digits = len(re.findall(r"\d", tx))
-        total += dense / 4.5 + len(words) / 2.5 + digits / 3.0
-    return round(total)
 
 
 SCRIPT_OF = {"hi": "DEVANAGARI", "zh": "CJK", "ko": "HANGUL"}
