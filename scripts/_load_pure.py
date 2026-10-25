@@ -1,0 +1,25 @@
+import io, os, ast
+def load():
+    """Load the generator's pure text functions without importing vLLM."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    src = io.open(os.path.join(here, "run_dialogue_generation.py"), encoding="utf-8").read()
+    tree = ast.parse(src)
+    want = {"polish","clean_line","speakable_numbers","strip_role_label","repeats_own_line",
+            "matter_line","opener_line","pick_name","turn_is_bad","benign_asks_unsafely",
+            "amounts_keep_one_number"}
+    keep = []
+    for n in tree.body:
+        if isinstance(n, (ast.Import, ast.ImportFrom)):
+            mod = getattr(n, "module", "") or ""
+            if any(a.name.startswith(("vllm", "transformers")) for a in n.names) or \
+               mod.startswith(("vllm", "transformers")):
+                continue
+            keep.append(n)
+        elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+            keep.append(n)
+        elif isinstance(n, ast.FunctionDef) and n.name in want:
+            keep.append(n)
+    import sys as _s; _s.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    ns = {"__name__": "gensub", "__file__": os.path.join(here, "run_dialogue_generation.py")}
+    exec(compile(ast.Module(body=keep, type_ignores=[]), "<gensub>", "exec"), ns)
+    return ns

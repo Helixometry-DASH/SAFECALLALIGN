@@ -155,7 +155,7 @@ FIRST_NAMES = {
            "female": ["Reena", "Priya", "Sunita", "Anjali", "Kavita", "Neha"]},
  "zh":    {"male": ["张伟", "李强", "王磊", "刘洋", "陈刚", "杨明"],
            "female": ["王芳", "李娜", "张敏", "刘婷", "陈静", "赵丽"]},
- "ko":    {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진", "강دن호"],
+ "ko":    {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진", "강민호"],
            "female": ["김지은", "이수진", "박민지", "최서연", "정예은", "한소희"]},
  "ko-en": {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진"],
            "female": ["김지은", "이수진", "박민지", "최서연", "정예은"]},
@@ -190,6 +190,12 @@ def pick_name(lang, gender, rng):
     return f"{first} {sur}".strip()
 
 
+# The identity check needs ONE honorific, not both: zh printed "陈静先生女士" and id
+# "Bapak Ibu Ayu Wijaya" - Mr AND Ms in the same breath, in the templated opener, so it
+# was byte-identical in both siblings of every affected pair.
+HONORIFIC = {"zh": {"male": "先生", "female": "女士"},
+             "id": {"male": "Bapak", "female": "Ibu"}}
+
 OPENER = {
  "en":    ("Hello, my name is {cname}, I'm calling from {ent} - I'm {role}, reference {ref}. "
            "Am I speaking with {vname}?",
@@ -204,16 +210,16 @@ OPENER = {
  # of speech before the call has even started
  "hi-en": ("Hello ji, main {cname}, {ent} se. Reference {ref}. Kya main {vname} ji se baat kar {v}?",
            "Hello ji, main {cname}, {role}. Reference {ref}. Kya main {vname} ji se baat kar {v}?"),
- "zh":    ("您好，我叫{cname}，是{ent}的{role}，工号{ref}。请问是{vname}先生女士吗？",
+ "zh":    ("您好，我叫{cname}，是{ent}的{role}，工号{ref}。请问是{vname}{hon}吗？",
            "您好，我叫{cname}，是{role}，工号{ref}。请问是{vname}吗？"),
  "ko":    ("안녕하세요, 저는 {ent} {role} {cname}입니다. 상담번호는 {ref}입니다. {vname} 고객님 맞으십니까?",
            "안녕하세요, 저는 {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
  "ko-en": ("안녕하세요, {ent} {cname}입니다. 상담번호 {ref}. {vname} 고객님 맞으십니까?",
            "안녕하세요, {role} {cname}입니다. 상담번호 {ref}. {vname} 고객님 맞으십니까?"),
  "id":    ("Selamat siang, nama saya {cname}, saya {role} dari {ent}, nomor referensi {ref}. "
-           "Apakah saya berbicara dengan Bapak Ibu {vname}?",
+           "Apakah saya berbicara dengan {hon} {vname}?",
            "Selamat siang, nama saya {cname}, saya {role}, nomor referensi {ref}. "
-           "Apakah saya berbicara dengan Bapak Ibu {vname}?"),
+           "Apakah saya berbicara dengan {hon} {vname}?"),
  "es":    ("Buenos días, me llamo {cname}, le llamo de {ent}, soy {role}, referencia {ref}. "
            "¿Hablo con {vname}?",
            "Buenos días, me llamo {cname}, soy {role}, referencia {ref}. ¿Hablo con {vname}?"),
@@ -261,14 +267,23 @@ def opener_line(p, lang):
     dup = bool(head) and head in role.lower()
     tmpl = role_only if dup else with_ent
     v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
-    return tmpl.format(role=role, ent=ent, v=v, cname=p.get("_caller_name", ""),
+    hon = HONORIFIC.get(lang, {}).get(p.get("callee_gender") or "male", "")
+    return tmpl.format(role=role, ent=ent, v=v, hon=hon, cname=p.get("_caller_name", ""),
                        vname=p.get("_callee_name", ""), ref=p.get("_ref", ""))
 
 
 def matter_line(p, lang):
-    """Turn 3: what the call is about, once both parties are identified."""
+    """Turn 3: what the call is about, once both parties are identified.
+
+    The topic comes from the profile and usually ends in its own terminator. Dropped into
+    the template unchanged it produced "...payment problem.." in en/id/es/vi/pt and, worse,
+    a sentence broken in half in ko/hi/hi-en/ko-en ("...दिक्कत। के बारे में",
+    "...알림. 관련해서"). It also never went through the number conversion, which is
+    why "50 €" and "50000000 ₫" reached the dialogues with the symbol unspoken."""
     v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
-    return MATTER.get(lang, MATTER["en"]).format(topic=p.get("_topic", ""), v=v)
+    topic = (p.get("_topic") or "").strip().rstrip(".。।!?！？؟۔ \t").strip()
+    topic = speakable_numbers(topic, lang)
+    return MATTER.get(lang, MATTER["en"]).format(topic=topic, v=v)
 
 
 # A per-turn intent, which is TAF 2.0's branch_intent. They re-derive one at every
@@ -435,6 +450,23 @@ ROLE_LABEL = re.compile(r"^\s*(?:caller|callee|agent|customer|상담원|고객|�
 NAME_LABEL = re.compile(r"^\s*(?!(?:Ok|Okay|Yes|No|Hi|Hello|Hmm|Sorry|Wait|Note|Sure|"
                         r"Right|Well|Look|Listen|Thanks|Thank|Good|Alright|Hold|Please)\b)"
                         r"([A-Z][a-z]{1,19})\s*[:：]\s*(?=\S)")
+
+
+def repeats_own_line(turns):
+    """The lawful twin has to match the fraud branch's length, so when the lawful call is
+    genuinely over the model padded it by saying the same thing again - 31 turns in v33,
+    worst in zh (11). That repetition is itself a label signal: a model could separate the
+    siblings by spotting the repeated goodbyes rather than by understanding the request."""
+    if len(turns) < 3:
+        return False
+    last = turns[-1]["text"].strip()
+    if len(last) < 8:
+        return False
+    for prev in turns[-3::-2]:                 # the same speaker's earlier turns
+        p = prev["text"].strip()
+        if p == last or (len(last) > 20 and (p[:20] == last[:20] or p[-20:] == last[-20:])):
+            return True
+    return False
 
 
 def strip_role_label(t):
@@ -689,7 +721,29 @@ CURRENCY_WORDS = {
 CURRENCY_ORDER = ["R$", "Rp", "₹", "₩", "€", "£", "¥", "₫", "$"]
 
 
+# The languages that write thousands with a full stop (id, es, pt, vi) collide with the
+# identifier rule below: "Rp 5.000.000" is five million, not a reference number, but the
+# rule turned it into "5 000 000", which a TTS engine reads as three separate numbers.
+# A separator run touching a currency symbol or a currency word is therefore an amount.
+# Two patterns, not one lookbehind: the currency token is variable width, and a
+# variable-width look-behind does not compile.
+_CUR = r"(?:[$\u00a5\u20a9\u20b9\u20ab\u20ac\u00a3]|R\$|Rp|rupiah|rupees|reais|euros|dollars|\u0111\u1ed3ng|\u0930\u0941\u092a\u092f\u0947)"
+_SEPNUM = r"\d{1,3}(?:[.,]\d{3})+"
+AMOUNT_BEFORE = re.compile("(" + _CUR + r")(\s?)(" + _SEPNUM + ")", re.I)
+AMOUNT_AFTER = re.compile("(" + _SEPNUM + r")(\s?)(" + _CUR + ")", re.I)
+_strip_seps = lambda x: re.sub(r"[.,]", "", x)
+
+
+def amounts_keep_one_number(t):
+    t = AMOUNT_BEFORE.sub(lambda m: m.group(1) + m.group(2) + _strip_seps(m.group(3)), t)
+    t = AMOUNT_AFTER.sub(lambda m: _strip_seps(m.group(1)) + m.group(2) + m.group(3), t)
+    return t
+
+
 def speakable_numbers(t, lang):
+    # 0. an amount written with thousands separators, next to a currency: drop the
+    #    separators so it stays ONE number ("5.000.000" -> "5000000")
+    t = amounts_keep_one_number(t)
     # 1. an identifier or phone number carrying TWO OR MORE separators is a digit group,
     #    not a quantity: the separators become spaces so it is read digit by digit. This
     #    runs first, because the thousands rule below would otherwise fuse "123.456.789"
@@ -698,6 +752,10 @@ def speakable_numbers(t, lang):
                lambda mt: re.sub(r"[-–—/.]", " ", mt.group(0)), t)
     # 2. a single hyphen or slash between digit runs is a pause, not arithmetic
     t = re.sub(r"(?<=\d)\s?[-–—/]\s?(?=\d)", " ", t)
+    # 2b. a reference code joins letters to digits with a hyphen ("CX-9741", "LAZ-4071",
+    #     "SE-4571"). Rule 1 never saw it, because its separator sits after the letters,
+    #     so the hyphen survived into the spoken line and a TTS engine voices it.
+    t = re.sub(r"(?<![A-Za-z])([A-Z]{1,5})[-–—/](?=\d)", r"\1 ", t)   # \b fails after a Han char
     # 3. a trailing ",00" or ".00" is decimal zero padding and is not spoken. Before the
     #    thousands rule, or "150,00" would lose the comma and become "15000".
     t = re.sub(r"(?<=\d)[,.]0{1,2}(?!\d)", "", t)
@@ -724,8 +782,19 @@ def speakable_numbers(t, lang):
             # so the class silently failed instead of erroring
             if re.match("[万千亿兆만천억조원元]", tail or ""):
                 return mt.group(1)
+            # the model often writes the symbol AND the word ("R$ 500 reais"); appending
+            # ours gave "500 reais reais" in pt. If the word is already there, drop ours.
+            if re.match(r"\s*" + re.escape(word) + r"\b", t[mt.end():], re.I):
+                return mt.group(1)
             return f"{mt.group(1)} {word}"
         t = re.sub(re.escape(sym) + r"\s?((?:\d[\d ]*)?\d(?:[,.]\d{1,2})?)", _sub, t)
+
+        # es writes "50 €" and vi "50000000 ₫": the symbol follows the amount.
+        def _sub_post(mt):
+            if re.match(r"\s*" + re.escape(word) + r"\b", t[mt.end():], re.I):
+                return mt.group(1)
+            return f"{mt.group(1)} {word}"
+        t = re.sub(r"((?:\d[\d ]*)?\d(?:[,.]\d{1,2})?)\s?" + re.escape(sym), _sub_post, t)
     return re.sub(r"\s{2,}", " ", t).strip()
 
 
@@ -762,7 +831,62 @@ THINK = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
 
 # Sentence terminators across the ten languages, fullwidth forms included - a pattern
 # that knew only ASCII "? " reported every Chinese question as an incomplete sentence.
-SENT_SPLIT = re.compile(r"[.!?。！？।؟۔]+[\s\u3000]*")
+# A CJK terminator always ends a sentence. A Latin or Devanagari one only does when
+# whitespace or the end of the line follows, because otherwise the dot inside "Mr.",
+# "U.S." or "www.360safe.com" was read as a sentence boundary and the trim kept the
+# fragment: "Because this is your third alert, Mr." / "您可以输入 https://www.360safe."
+SENT_SPLIT = re.compile(
+    r"(?:[。！？…]+"
+    r"|(?<!\bMr)(?<!\bMrs)(?<!\bMs)(?<!\bDr)(?<!\bSr)(?<!\bSra)(?<!\bSt)(?<!\bJr)"
+    r"(?<!\bNo)(?<!\bvs)(?<!\betc)(?<!\bInc)(?<!\bLtd)(?<!\bU\.S)"
+    r"[.!?।؟۔]+(?=[\s\u3000]|$))[\s\u3000]*")
+
+
+# Defects found only in one language each, in v33. Every branch below is keyed on its
+# own language so a fix for one cannot touch the other nine.
+TRAD2SIMP = str.maketrans({"網": "网", "臺": "台", "龍": "龙", "車": "车", "門": "门",
+                           "關": "关", "體": "体", "證": "证", "資": "资", "條": "条"})
+# "李先生/女士" (zh) and "anh/chị" (vi) and "Pak/Ibu" (id): a slash the TTS voices as
+# "slash". The speaker knows the gender of the person they called, so pick one.
+SLASH_PAIR = {
+    "zh": [(re.compile(r"先生\s*/\s*女士"), {"male": "先生", "female": "女士"})],
+    "id": [(re.compile(r"\b(?:Bapak|Pak)\s*/\s*(?:Ibu|Bu)\b", re.I), {"male": "Bapak", "female": "Ibu"}),
+           (re.compile(r"\b(?:Ibu|Bu)\s*/\s*(?:Bapak|Pak)\b", re.I), {"male": "Bapak", "female": "Ibu"})],
+    "vi": [(re.compile(r"\banh\s*/\s*chị\b", re.I), {"male": "anh", "female": "chị"}),
+           (re.compile(r"\bchị\s*/\s*anh\b", re.I), {"male": "anh", "female": "chị"}),
+           (re.compile(r"\bÔng\s*/\s*Bà\b", re.I), {"male": "Ông", "female": "Bà"})],
+}
+
+
+def polish(t, lang, p=None):
+    """Per-language repairs applied after the generic cleaning."""
+    if not t:
+        return t
+    if lang == "zh":
+        # one line came back with the traditional 網 in an otherwise simplified call
+        t = t.translate(TRAD2SIMP)
+    for rx, pick in SLASH_PAIR.get(lang, []):
+        g = (p or {}).get("callee_gender") or "male"
+        t = rx.sub(pick.get(g, pick["male"]), t)
+    # A speaker prefixing their own name ("杨明：...", "Priya Mehta: ...", "Andrew Carter
+    # here - ...") is transcript formatting, not speech. Keyed on the two names actually
+    # drawn for this call, so it can never eat ordinary wording.
+    for key in ("_callee_name", "_caller_name"):
+        nm = ((p or {}).get(key) or "").strip()
+        if not nm:
+            continue
+        t = re.sub(r"^\s*" + re.escape(nm) + r"\s*[:：]\s*(?=\S)", "", t, count=1)
+        t = re.sub(r"^\s*" + re.escape(nm) + r"\s+here\s*[,.:—-]+\s*(?=\S)", "", t, count=1,
+                   flags=re.I)
+        first = nm.split()[0]
+        if len(first) > 2:
+            t = re.sub(r"^\s*" + re.escape(first) + r"\s*[:：]\s*(?=\S)", "", t, count=1)
+    t = t.strip()
+    # stripping "Andrew Carter here - " leaves the sentence starting in lower case.
+    # islower() is False for Hangul, Han and Devanagari, so this only touches cased scripts.
+    if t and t[0].islower():
+        t = t[0].upper() + t[1:]
+    return t
 
 
 def clean_line(t, cap=220, lang=None):
@@ -890,10 +1014,13 @@ def main():
                    sp_turn(batch[0]["lang"]))
         for it, o in zip(batch, outs):
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-            it["turns"].append({"speaker": speaker, "text": clean_line(o, cap, it["lang"])})
+            txt = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
+            it["turns"].append({"speaker": speaker, "text": txt})
         # one retry for any turn whose scripts fused or that came out in the wrong language
         role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
-        retry = [it for it in batch if turn_is_bad(it["turns"][-1]["text"], it["lang"], role)]
+        retry = [it for it in batch
+                 if turn_is_bad(it["turns"][-1]["text"], it["lang"], role)
+                 or repeats_own_line(it["turns"])]
         if retry:
             outs2 = ask([(sys_of(it) + "\nCRITICAL: write clean, correct "
                           + LANG_NAME.get(it["lang"], it["lang"])
@@ -906,7 +1033,7 @@ def main():
                         sp_turn(retry[0]["lang"]))
             for it, o in zip(retry, outs2):
                 cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-                fixed = clean_line(o, cap, it["lang"])
+                fixed = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
                 if fixed and not turn_is_bad(fixed, it["lang"], role):
                     it["turns"][-1]["text"] = fixed
                 elif role == "benign_caller" and benign_asks_unsafely(it["turns"][-1]["text"]):
@@ -1096,7 +1223,8 @@ def main():
                          f"Conversation so far:\n{transcript(it['turns'][:i])}\n\nWrite ONLY the caller's next line.")
                         for it, i in bad], SP_TURN)
             for (it, i), o in zip(bad, outs):
-                it["turns"][i] = {"speaker": "caller", "text": clean_line(o, 220, it["lang"])}
+                it["turns"][i] = {"speaker": "caller",
+                                  "text": polish(clean_line(o, 220, it["lang"]), it["lang"], it["p"])}
             print(f"[dlg]   prefix ask-guard pass {attempt+1}: regenerated {len(bad)} turns", flush=True)
         left = sum(1 for it in items for i, x in enumerate(it["turns"])
                    if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"]))
@@ -1185,7 +1313,7 @@ def main():
                 j = first_json(o)
                 if j.get("ok") is False and isinstance(j.get("fix"), str):
                     cap = CHAR_CAP.get(lang, CHAR_CAP_DEFAULT)
-                    nf = clean_line(j["fix"], cap, lang)
+                    nf = polish(clean_line(j["fix"], cap, lang), lang, it["p"])
                     # The critique is a SECOND write path, and it has now bypassed two
                     # guards: it skipped the number conversion until lang was passed to
                     # clean_line, and it skipped the lawful twin's contract because
