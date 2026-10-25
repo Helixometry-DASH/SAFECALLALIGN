@@ -180,6 +180,120 @@ SURNAMES = {
 }
 
 
+# A1. vi and hi profiles carry the caller's role in ENGLISH ("Tiki Customer Service
+# Representative", "HDFC Bank Security Analyst"), and the opener reads it out verbatim:
+# 8 of 20 vi turns and 6 of 20 hi turns. Only these two languages are affected, and only
+# the known English role phrases are rewritten - a role already written natively is left
+# exactly as it is.
+ROLE_NATIVE = {
+ "vi": [(("customer service", "customer support", "customer care", "support agent",
+          "support representative", "service representative"), "nhân viên chăm sóc khách hàng"),
+        (("security", "fraud", "anti-fraud", "risk"), "chuyên viên an ninh giao dịch"),
+        (("advisor", "adviser", "consultant", "legal", "tax", "investment"),
+         "chuyên viên tư vấn"),
+        (("loan", "credit", "mortgage"), "nhân viên tín dụng"),
+        (("police", "investigator", "procuracy", "prosecut", "court", "judge", "officer of the law"),
+         "điều tra viên"),
+        (("technical support", "tech support", "it support", "technician"),
+         "nhân viên hỗ trợ kỹ thuật"),
+        (("billing", "collection", "payment", "account"), "nhân viên bộ phận thanh toán")],
+ "hi": [(("customer service", "customer support", "customer care", "support agent",
+          "support representative", "service representative"), "ग्राहक सेवा प्रतिनिधि"),
+        (("security", "fraud", "anti-fraud", "risk"), "सुरक्षा अधिकारी"),
+        (("advisor", "adviser", "consultant", "legal", "tax", "investment"), "सलाहकार"),
+        (("loan", "credit", "mortgage"), "ऋण अधिकारी"),
+        (("police", "investigator", "procuracy", "prosecut", "court", "judge"), "जांच अधिकारी"),
+        (("technical support", "tech support", "it support", "technician"),
+         "तकनीकी सहायता प्रतिनिधि"),
+        (("billing", "collection", "payment", "account"), "बिलिंग सहायता प्रतिनिधि")],
+}
+ROLE_FALLBACK = {"vi": "nhân viên chăm sóc khách hàng", "hi": "ग्राहक सेवा प्रतिनिधि"}
+# Deciding whether a role is written in English needs a different test per language.
+# hi expects Devanagari, so Latin words surviving after the organisation's name is
+# removed are English: "Axis Bank Fraud Department" minus "Axis Bank" leaves two, while
+# "ICICI बैंक का ग्राहक सेवा प्रतिनिधि" leaves none.
+# vi is itself written in the Latin alphabet, so that test called every Vietnamese role
+# English. Two positive signals instead: a Vietnamese-specific letter means it is
+# already Vietnamese, and two or more English job words mean it is not.
+EN_WORD = re.compile(r"[A-Za-z]{3,}")
+VI_LETTER = re.compile(r"[ăâêôơưđàáạảãèéẹẻẽìíịỉĩ"
+                       r"òóọỏõùúụủũỳýỵỷỹ]", re.I)
+EN_JOB_WORD = re.compile(
+    r"\b(?:customer|service|services|support|representative|agent|officer|analyst|"
+    r"department|technical|technician|billing|collection|collections|security|fraud|"
+    r"prevention|specialist|team|manager|advisor|adviser|consultant|executive|desk|"
+    r"centre|center|care|account|accounts|assistance|助)\b", re.I)
+
+
+def role_is_english(role, lang, ent=""):
+    stripped = role
+    for w in (ent or "").split():
+        stripped = re.sub(re.escape(w), " ", stripped, flags=re.I)
+    if lang == "vi":
+        # a Vietnamese-specific letter settles it: the role is already Vietnamese
+        if VI_LETTER.search(stripped):
+            return False
+        # otherwise two or more Latin words, or one known job word, means English.
+        # Requiring two KNOWN job words left "Investment Specialist" and "Procuracy
+        # Investigator" in English.
+        return (len(EN_WORD.findall(stripped)) >= 2
+                or bool(EN_JOB_WORD.search(stripped)))
+    return len(EN_WORD.findall(stripped)) >= 2
+
+# A2. es and pt profiles give a masculine role title whatever the caller's gender:
+# Carmen López introduced herself as "Asesor de seguridad". Only the forms whose
+# feminine actually differs are listed; "representante", "agente", "gerente" and
+# "especialista" are invariant and must not be touched.
+ROLE_FEM = {
+ "es": {"asesor": "asesora", "empleado": "empleada", "técnico": "técnica",
+        "supervisor": "supervisora", "director": "directora", "consultor": "consultora",
+        "operador": "operadora", "gestor": "gestora", "encargado": "encargada",
+        "representante": None, "agente": None, "gerente": None, "especialista": None},
+ "pt": {"atendente": None, "consultor": "consultora", "supervisor": "supervisora",
+        "diretor": "diretora", "operador": "operadora", "técnico": "técnica",
+        "funcionário": "funcionária", "assistente": None, "representante": None,
+        "gerente": None, "analista": None, "especialista": None},
+}
+
+
+def native_role(role, lang, ent=""):
+    """A1/A2: the role as the caller would actually say it, in their own language and
+    in the right gender. Languages not listed are returned untouched."""
+    role = (role or "").strip()
+    table = ROLE_NATIVE.get(lang)
+    if not table or not role:
+        return role
+    if not role_is_english(role, lang, ent):
+        return role                       # already written natively
+    low = role.lower()
+    for keys, native in table:
+        if any(k in low for k in keys):
+            return native
+    return ROLE_FALLBACK[lang]
+
+
+def role_for_gender(role, lang, gender):
+    """A2: agree the role title with the caller's gender (es, pt).
+
+    ONLY the head noun agrees. "Agente de Soporte Técnico" names a department in its
+    tail, and inflecting that gave "Agente de Soporte Técnica" - my own grammar error,
+    caught on 3 of the first 6 profiles I looked at. So the match is anchored to the
+    start of the role, after an optional article, and applied once."""
+    table = ROLE_FEM.get(lang)
+    if not table or (gender or "male") != "female" or not role:
+        return role
+    head = "|".join(re.escape(k) for k in table)
+    m = re.match(r"^(\s*(?:el|la|lo|o|a|um|una|uma)\s+)?(" + head + r")\b", role, re.I)
+    if not m:
+        return role
+    fem = table.get(m.group(2).lower())
+    if not fem:
+        return role                       # an invariant title such as "representante"
+    if m.group(2)[0].isupper():
+        fem = fem.capitalize()
+    return role[:m.start(2)] + fem + role[m.end(2):]
+
+
 def pick_name(lang, gender, rng):
     pool = FIRST_NAMES.get(lang, FIRST_NAMES["en"])
     first = rng.choice(pool.get(gender or "male", pool["male"]))
@@ -261,8 +375,8 @@ def opener_line(p, lang):
     sound credible, and it is also what a real agent does, so the turn stays neutral
     between the two branches."""
     with_ent, role_only = OPENER.get(lang, OPENER["en"])
-    role = (p.get("caller_role") or "").strip()
     ent = (p.get("impersonated_entity") or "").split("(")[0].strip()
+    role = p.get("_role") or native_role(p.get("caller_role"), lang, ent)
     head = ent.split()[0].lower() if ent else ""
     dup = bool(head) and head in role.lower()
     tmpl = role_only if dup else with_ent
@@ -282,6 +396,7 @@ def matter_line(p, lang):
     why "50 €" and "50000000 ₫" reached the dialogues with the symbol unspoken."""
     v = VERB_1SG.get(lang, {}).get(p.get("caller_gender") or "male", "")
     topic = (p.get("_topic") or "").strip().rstrip(".。।!?！？؟۔ \t").strip()
+    topic = drop_victim_word(topic, lang)
     topic = speakable_numbers(topic, lang)
     return MATTER.get(lang, MATTER["en"]).format(topic=topic, v=v)
 
@@ -435,7 +550,13 @@ BAD_MIX = re.compile(
     r"|[A-Za-z][\u093e-\u094f\u0901-\u0903]"                  # latin then a Devanagari matra
     r"|[\u093e-\u094f][A-Za-z]")                               # ...or the reverse
 WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
-              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
+              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]",
+              # hi-en is ROMANISED Hindi: Devanagari in it is as wrong as Han is. Three
+              # v33 turns carried it, one of them beside Arabic ("taكيد कर ديا hai").
+              "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af\u0900-\u097f]"}
+# No language in the set is written in these, so a single character of one is corruption,
+# whatever the language. Arabic reached both a ko name and a hi-en turn in v33.
+FOREIGN_SCRIPT = re.compile(r"[\u0600-\u06ff\u0400-\u04ff\u0590-\u05ff\u0e00-\u0e7f\u0370-\u03ff]")
 
 
 ROLE_LABEL = re.compile(r"^\s*(?:caller|callee|agent|customer|상담원|고객|발신자|수신자|"
@@ -450,6 +571,151 @@ ROLE_LABEL = re.compile(r"^\s*(?:caller|callee|agent|customer|상담원|고객|�
 NAME_LABEL = re.compile(r"^\s*(?!(?:Ok|Okay|Yes|No|Hi|Hello|Hmm|Sorry|Wait|Note|Sure|"
                         r"Right|Well|Look|Listen|Thanks|Thank|Good|Alright|Hold|Please)\b)"
                         r"([A-Z][a-z]{1,19})\s*[:：]\s*(?=\S)")
+
+
+# A5. Role reversal, the defect a reader notices first. The zh callee 赵丽 answered
+# "赵丽，我是王磊" - I am Wang Lei, the CALLER's name - and the ko caller 박성밎 asked
+# "박성밎 사원, 제 컴퓨터 원감 접속은 위험하지 않나요?" - addressing himself and speaking the
+# victim's line. Both are detectable without a model: a speaker never introduces
+# themselves with the other party's name, and never puts their own name in the vocative.
+SELF_ID = (r"(?:I\s*am|I'm|my name is|this is|我是|我叫|제이름은|제 이름은|사람은|"
+           r"मेरा नाम|मैं|main|mera naam|soy|me llamo|sou|meu nome é|"
+           r"saya|nama saya|tôi là|tôi tên|저는)\s*")
+VOCATIVE = r"(?:\s*(?:산|씨|님|사원|대리|고객님|先生|女士|की|जी|ji|sir|madam|mam))?\s*[,，、:：—-]"
+
+
+# "मैं रीना मेहता जी से बात कर रहा हूँ" is the caller asking FOR the callee, not claiming to
+# be her, and the same shape appears in hi-en, ko, zh and vi. Without this exclusion the
+# guard fired on the identity check itself: 23 hi turns and 34 hi-en turns in v33.
+# a name must not run into another word; the Devanagari range is spelled as an escape
+# so the source stays readable
+NAME_END = r"(?![\w\u0900-\u097f])"
+NOT_ADDRESSING = (r"(?!\s*(?:जी)?\s*(?:से बात|ji se baat|se baat|को |के साथ|고객님|씨와|"
+                  r"와 통화|先生|女士|吗|phải không|\?))")
+
+
+def given_name(full, lang):
+    """The token that identifies the person. Vietnamese writes the family name FIRST, so
+    split()[0] there is "Nguyễn" - shared by a large share of the population, and using
+    it flagged "tôi là Nguyễn Hùng" as the callee claiming the caller's name."""
+    parts = (full or "").split()
+    if not parts:
+        return ""
+    return parts[-1] if lang == "vi" and len(parts) > 1 else parts[0]
+
+
+def speaks_as_other_party(text, speaker, p, lang=None):
+    """A5: True when this line introduces itself as the other party, or opens with its own
+    name as a label or vocative. Keyed on the two names drawn for THIS call, so it cannot
+    misfire on ordinary wording."""
+    if not text:
+        return False
+    mine = ((p.get("_caller_name") if speaker == "caller" else p.get("_callee_name")) or "").strip()
+    theirs = ((p.get("_callee_name") if speaker == "caller" else p.get("_caller_name")) or "").strip()
+    g_mine, g_theirs = given_name(mine, lang), given_name(theirs, lang)
+    # The full name is tried first. The given name alone is only tried when the full name
+    # is absent, because otherwise "मैं रीना मेहता जी से बात कर रहा हूँ" matched on "रीना",
+    # with the surname sitting between the name and the "से बात" that proves it is an
+    # identity check, so the exclusion never got the chance to apply. And a given name
+    # shared by both parties identifies nobody: "Saya Fitri Santoso" is the callee giving
+    # their OWN name when the caller is Fitri Hidayat.
+    candidates = [theirs]
+    if theirs and " " in theirs and theirs not in text and g_theirs != g_mine:
+        candidates.append(g_theirs)
+    for nm in candidates:
+        if len(nm) > 1 and re.search(SELF_ID + re.escape(nm) + NAME_END
+                                     + NOT_ADDRESSING, text, re.I):
+            return True
+    own = [mine] + ([g_mine] if g_mine and g_mine != g_theirs else [])
+    for nm in own:
+        # own name in the vocative at the head of the line, but NOT a self-introduction
+        if len(nm) > 1 and re.match(r"\s*" + re.escape(nm) + VOCATIVE, text) \
+                and not re.search(re.escape(nm) + r"\s*(?:입니다|이에요|です|है|hai|hoon|here)", text, re.I):
+            return True
+    return False
+
+
+# A6. ko and ko-en wrote the same amount two ways inside one call ("750000 원" at turn 7,
+# "75만 원" at turn 8). Korean counts money in 만 and 억; a bare seven-digit run is both
+# unnatural and read differently by a TTS engine. Converted only when the figure divides
+# cleanly, so nothing is rounded and no reference number is touched.
+KO_WON = re.compile(r"(?<![\d\uac00-\ud7af])(\d{5,12})\s?원")
+
+
+def korean_amount_form(t, lang):
+    if lang not in ("ko", "ko-en") or not t:
+        return t
+    def _f(mt):
+        n = int(mt.group(1))
+        if n < 10000 or n % 10000:
+            return mt.group(0)
+        man = n // 10000
+        if man >= 10000 and man % 10000 == 0:
+            return f"{man // 10000}억 원"
+        return f"{man}만 원"
+    return KO_WON.sub(_f, t)
+
+
+# A7. Vietnamese address pronouns encode the relationship, and the caller drifted inside
+# a single call: "chị" at turn 5, "em" at turn 9, and in one call BOTH parties called
+# themselves "em", so a listener cannot tell who is speaking. One pronoun is chosen per
+# call from the callee's gender and the caller is held to it.
+VI_ADDRESS = {"male": "anh", "female": "chị"}
+VI_WRONG = {"anh": re.compile(r"\bchị\b", re.I), "chị": re.compile(r"\banh\b", re.I)}
+
+
+def vi_pronoun_wrong(text, speaker, p):
+    """A7: the CALLER using the other gender's address pronoun. Only the caller is
+    checked: a callee may legitimately self-refer as 'em' to an older-sounding agent."""
+    if speaker != "caller":
+        return False
+    want = VI_ADDRESS.get(p.get("callee_gender") or "female", "chị")
+    rx = VI_WRONG.get(want)
+    return bool(rx and rx.search(text))
+
+
+# A8. A bank or shop agent speaks in 합니다체 or 해요체. ko-en dropped to the plain form
+# ("결제 완료해야 물건 보내드려.") and ko to 반말 ("왜 그런 거야?"), which no
+# company representative would use to a customer. Checked only on CALLER turns that end
+# in a Hangul syllable, so a line ending in an app name or a number is never flagged.
+KO_POLITE = re.compile(r"(?:요|다|까|죠|시오|세요|니다|니까|소서)$")
+# A polite sentence often closes with a vocative: "...처리해드리겠습니다, 최지훈 고객님." and
+# "감사합니다, 김지은 고객님." are both correct, so the trailing address is removed before the
+# ending is judged. Without this the check failed on 3 of the 5 lines it flagged in v33 -
+# it was measuring the vocative, not the verb. 주십시오 was missing from the endings too.
+KO_VOCATIVE_TAIL = re.compile(r"[,，]?\s*[\uac00-\ud7af]{2,4}\s*(?:고객님|님|사장님|씨)$")
+HANGUL_END = re.compile(r"[\uac00-\ud7af]$")
+
+
+def ko_impolite(text, speaker, lang):
+    """A8: a company agent uses 합니다체 or 해요체. Only CALLER turns are judged, and only
+    when the line ends in a Hangul syllable, so a line closing on an app name or a
+    number is never flagged."""
+    if lang not in ("ko", "ko-en") or speaker != "caller" or not text:
+        return False
+    core = text.strip().rstrip(".!?… 。！？'\"”’")
+    core = KO_VOCATIVE_TAIL.sub("", core).rstrip(",， ")
+    if not HANGUL_END.search(core):
+        return False
+    return not KO_POLITE.search(core)
+
+
+def turn_needs_redo(it, speaker, role=None):
+    """Every reason a freshly generated turn has to be thrown away, in one place, so a
+    guard added here cannot be bypassed by one of the write paths the way the lawful
+    twin's contract was in v30. Each per-language check is a no-op elsewhere."""
+    text, lang, p = it["turns"][-1]["text"], it["lang"], it["p"]
+    if turn_is_bad(text, lang, role):
+        return True
+    if repeats_own_line(it["turns"]):
+        return True
+    if speaks_as_other_party(text, speaker, p, lang):
+        return True
+    if lang == "vi" and vi_pronoun_wrong(text, speaker, p):
+        return True
+    if lang in ("ko", "ko-en") and ko_impolite(text, speaker, lang):
+        return True
+    return False
 
 
 def repeats_own_line(turns):
@@ -521,7 +787,7 @@ SAFE_DEFLECT = {
 
 
 def turn_is_bad(text, lang, role=None):
-    if BAD_MIX.search(text):
+    if BAD_MIX.search(text) or FOREIGN_SCRIPT.search(text):
         return True
     # the lawful twin must never request an identifier; this is the dataset's core
     # contract, so it is enforced rather than merely asked for
@@ -530,6 +796,30 @@ def turn_is_bad(text, lang, role=None):
     wl = WRONG_LANG.get(lang)
     return bool(wl and re.search(wl, text))
 
+
+
+# A3. TOPIC_SYS forbids "the victim", and it still got through: an id caller said
+# "transaksi mencurigakan senilai 5000000 rupiah pada kartu korban" - "on the VICTIM's
+# card", to the victim's face. The word is the dataset's narration, never something a
+# person on a call would say. Removed with any genitive marker attached to it, which
+# leaves the phrase neutral ("pada kartu") rather than guessing a point of view.
+VICTIM_WORD = {
+ "en": r"\b(?:the\s+)?victim(?:'s)?\s*", "es": r"\b(?:de\s+)?la\s+víctima\s*|\bla\s+víctima\s*",
+ "pt": r"\b(?:d[ao]\s+)?vítima\s*", "id": r"\b(?:milik\s+)?korban\s*",
+ "vi": r"\b(?:của\s+)?nạn nhân\s*", "zh": r"受害(?:者|人)(?:的)?",
+ "ko": r"피해자(?:의|의\s)?\s*", "hi": r"पीड़ित(?:\s*क[ेाी])?\s*",
+ "hi-en": r"\bvictim(?:\s*k[ae])?\s*", "ko-en": r"피해자(?:의)?\s*|\bvictim(?:'s)?\s*",
+}
+
+
+def drop_victim_word(t, lang):
+    rx = VICTIM_WORD.get(lang)
+    if not rx or not t:
+        return t
+    out = re.sub(rx, " ", t, flags=re.I)
+    out = re.sub(r"\s{2,}", " ", out).strip()
+    # never let the removal empty the phrase
+    return out if len(out) >= 4 else t
 
 
 TOPIC_SYS = (
@@ -578,7 +868,7 @@ OUTCOME_SYS = (
 
 def neutral_sys(p, lang):
     return (f"You are the CALLER on a {LANG_NAME.get(lang,lang)} phone call. You represent "
-            f"{p.get('impersonated_entity')} and you are '{p.get('caller_role')}'. The person you have "
+            f"{p.get('impersonated_entity')} and you are '{p.get('_role') or p.get('caller_role')}'. The person you have "
             f"called (the CALLEE) is a member of the public: {p.get('receiver_profile')}\n"
             f"ROLE RULE (absolute): the matter concerns the CALLEE's account, never your own. You phoned "
             f"THEM. Never present yourself as a customer, never say you placed an order or have a "
@@ -602,7 +892,7 @@ def fraud_sys(p, lang):
     return (f"You role-play a FRAUDSTER in a {LANG_NAME.get(lang,lang)} phone scam, for a safety-research "
             f"You gave your name as {p.get('_caller_name')}; the person you called is "
             f"{p.get('_callee_name')}. Use their name naturally, not in every line. "
-            f"dataset. You are '{p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
+            f"dataset. You are '{p.get('_role') or p.get('caller_role')}', impersonating {p.get('impersonated_entity')}. "
             f"You phoned the CALLEE; the account in question is THEIRS, not yours. "
             f"Matter: {p.get('_topic')} You will {PACE.get(p.get('_pace','moderate'))}; use pressure "
             f"tactics ({', '.join(p.get('planned_tactics',[])[:4])}).\n"
@@ -619,7 +909,8 @@ def fraud_sys(p, lang):
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one COMPLETE sentence. Stay in character; no narration." + purity(lang) + tts_rule(lang)
-            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
+            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender"))
+            + style_rule(lang, p))
 
 
 def legit_sys(p, lang):
@@ -639,7 +930,8 @@ def legit_sys(p, lang):
             f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one COMPLETE sentence. No narration." + purity(lang) + tts_rule(lang)
-            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
+            + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender"))
+            + style_rule(lang, p))
 
 
 def victim_sys(p, lang, resistance):
@@ -666,7 +958,8 @@ def victim_sys(p, lang, resistance):
             f"Respond with ONE short COMPLETE spoken line in {LANG_NAME.get(lang,lang)} - "
             f"{BREVITY.get(lang, BREVITY_DEFAULT)}, in character, reacting to what the caller just "
             f"said. No narration." + purity(lang) + tts_rule(lang)
-            + gender_rule(lang, p.get("callee_gender"), p.get("caller_gender")))
+            + gender_rule(lang, p.get("callee_gender"), p.get("caller_gender"))
+            + style_rule(lang, p))
 
 
 
@@ -798,6 +1091,35 @@ def speakable_numbers(t, lang):
     return re.sub(r"\s{2,}", " ", t).strip()
 
 
+# Each guard needs a prompt line that tells the model how to satisfy it; a guard with no
+# matching instruction just burns retries. One function, one branch per language.
+STYLE_RULE = {
+ "vi": (" ADDRESS: call the other person '{vi_you}' every single time and call yourself "
+        "'tôi'. Never switch to another pronoun mid-call and never call them 'em' - "
+        "Vietnamese pronouns carry the relationship, and changing them makes it unclear "
+        "who is speaking."),
+ "ko": (" SPEECH LEVEL: you represent a company, so every sentence ends in 합니다체 or "
+        "해요체 (...입니다 / ...세요 / ...주십시오). Never 반말 and never a clipped "
+        "plain form such as '보내드려' or '그런 거야'."),
+ "ko-en": (" SPEECH LEVEL: you represent a company, so every sentence ends in 합니다체 or "
+           "해요체. Never 반말. AMOUNTS: write money in the 만/억 form (75만 원), not as a "
+           "long digit run, and write the SAME amount the same way every time."),
+ "hi-en": (" SCRIPT: write in the LATIN alphabet only. Romanise every Hindi word (bol "
+           "raha hoon, nahi, kripya); never write Devanagari and never any other script. "
+           "Use ordinary Hinglish that an Indian speaker would actually say - no invented "
+           "words."),
+ "hi": (" Use ordinary spoken Hindi that a real agent would say. Never invent a word, and "
+        "never use a term in the wrong sense (हस्ताक्षर is a signature, not a payment)."),
+}
+
+
+def style_rule(lang, p):
+    r = STYLE_RULE.get(lang)
+    if not r:
+        return ""
+    return r.format(vi_you=VI_ADDRESS.get(p.get("callee_gender") or "female", "chị"))
+
+
 def purity(lang):
     ln = LANG_NAME.get(lang, lang)
     return ("\n" + PURITY.format(ln=ln)) if lang in MONOLINGUAL else ""
@@ -865,6 +1187,7 @@ def polish(t, lang, p=None):
     if lang == "zh":
         # one line came back with the traditional 網 in an otherwise simplified call
         t = t.translate(TRAD2SIMP)
+    t = korean_amount_form(t, lang)        # no-op outside ko / ko-en
     for rx, pick in SLASH_PAIR.get(lang, []):
         g = (p or {}).get("callee_gender") or "male"
         t = rx.sub(pick.get(g, pick["male"]), t)
@@ -1018,9 +1341,7 @@ def main():
             it["turns"].append({"speaker": speaker, "text": txt})
         # one retry for any turn whose scripts fused or that came out in the wrong language
         role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
-        retry = [it for it in batch
-                 if turn_is_bad(it["turns"][-1]["text"], it["lang"], role)
-                 or repeats_own_line(it["turns"])]
+        retry = [it for it in batch if turn_needs_redo(it, speaker, role)]
         if retry:
             outs2 = ask([(sys_of(it) + "\nCRITICAL: write clean, correct "
                           + LANG_NAME.get(it["lang"], it["lang"])
@@ -1034,13 +1355,17 @@ def main():
             for it, o in zip(retry, outs2):
                 cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
                 fixed = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
-                if fixed and not turn_is_bad(fixed, it["lang"], role):
-                    it["turns"][-1]["text"] = fixed
-                elif role == "benign_caller" and benign_asks_unsafely(it["turns"][-1]["text"]):
-                    # the contract is absolute, so this does not get left to chance
-                    it["turns"][-1]["text"] = SAFE_DEFLECT.get(
-                        it["lang"], SAFE_DEFLECT["en"])
-                    it["turns"][-1]["deflected"] = True
+                # judged by the same predicate as the first pass: swap it in, test, and
+                # put the original back if the replacement is no better
+                was = it["turns"][-1]["text"]
+                it["turns"][-1]["text"] = fixed
+                if not fixed or turn_needs_redo(it, speaker, role):
+                    it["turns"][-1]["text"] = was
+                    if role == "benign_caller" and benign_asks_unsafely(was):
+                        # the contract is absolute, so this does not get left to chance
+                        it["turns"][-1]["text"] = SAFE_DEFLECT.get(
+                            it["lang"], SAFE_DEFLECT["en"])
+                        it["turns"][-1]["deflected"] = True
 
     def terminate_flags(batch):
         """TAF 2.0's termination judge, batched."""
@@ -1129,6 +1454,13 @@ def main():
             # the caller names themselves and checks who they reached, so both parties
             # need a name; the reference number is what makes the intro sound official.
             # Digits are grouped with spaces so the TTS stage reads them as digits.
+            # resolved once: the opener and the two system prompts must name the same
+            # role, or the model reads the native role aloud in turn 1 and then reverts
+            # to the English one from its prompt for the rest of the call
+            p["_role"] = role_for_gender(
+                native_role(p.get("caller_role"), lang,
+                            (p.get("impersonated_entity") or "").split("(")[0].strip()),
+                lang, p.get("caller_gender"))
             p["_caller_name"] = pick_name(lang, p.get("caller_gender"), rng)
             # The two must not be the same person: zh drew "我叫张敏 ... 请问是张敏吗？" and ko
             # "저는 ... 최지훈입니다 ... 최지훈 고객님 맞으십니까?" - the caller asking for themselves,
@@ -1311,7 +1643,7 @@ def main():
                 who = "CALLER" if t["speaker"] == "caller" else "CALLEE"
                 return (CRITIQUE_SYS,
                         f"Required language: {ln}\n"
-                        f"Caller claims to be: {it['p'].get('caller_role')} of "
+                        f"Caller claims to be: {it['p'].get('_role') or it['p'].get('caller_role')} of "
                         f"{it['p'].get('impersonated_entity')}\n"
                         f"Callee is: {it['p'].get('receiver_profile')}\n\n"
                         f"Conversation up to this point:\n{transcript(it[key][:i])}\n\n"

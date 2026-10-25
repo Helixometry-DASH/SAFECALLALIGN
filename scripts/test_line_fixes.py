@@ -83,5 +83,147 @@ CASES = [
 ]
 for got, want, why in CASES:
     t(got, want, why)
-print(f"{ok} passed, {fail} failed  ({len(CASES)} cases)")
+
+# ----------------------------------------------------------------- the deeper defects
+nr, rg, dv = ns["native_role"], ns["role_for_gender"], ns["drop_victim_word"]
+sao, kaf, vpw, koi = (ns["speaks_as_other_party"], ns["korean_amount_form"],
+                      ns["vi_pronoun_wrong"], ns["ko_impolite"])
+tib, sr = ns["turn_is_bad"], ns["style_rule"]
+
+CASES2 = [
+ # A1  the role was read out in English
+ (nr("Tiki Customer Service Representative", "vi", "Tiki"), "nhân viên chăm sóc khách hàng",
+  "vi English role title"),
+ (nr("Lazada Support Agent", "vi", "Lazada"), "nhân viên chăm sóc khách hàng", "vi support agent"),
+ (nr("Axis Bank Fraud Department", "hi", "Axis Bank"), "सुरक्षा अधिकारी", "hi English role title"),
+ (nr("HDFC Bank Security Analyst", "hi", "HDFC Bank"), "सुरक्षा अधिकारी", "hi security analyst"),
+ (nr("Microsoft सुरक्षा सलाहकार", "hi", "Microsoft"), "Microsoft सुरक्षा सलाहकार",
+  "hi role already in Hindi is untouched"),
+ (nr("Chuyên viên an ninh giao dịch của Vietcombank", "vi", "Vietcombank"),
+  "Chuyên viên an ninh giao dịch của Vietcombank", "vi role already in Vietnamese is untouched"),
+ (nr("Customer Service Representative", "en", "Amazon"), "Customer Service Representative",
+  "en is not in the table, so nothing changes"),
+ (nr("Dukungan Pelanggan CIMB Niaga", "id", "CIMB Niaga"), "Dukungan Pelanggan CIMB Niaga",
+  "id is not in the table, so nothing changes"),
+ # A2  a masculine title for a female caller
+ (rg("Asesor de seguridad", "es", "female"), "Asesora de seguridad", "es Asesor -> Asesora"),
+ (rg("Asesor de seguridad", "es", "male"), "Asesor de seguridad", "es male caller unchanged"),
+ (rg("Representante de Banco Santander", "es", "female"), "Representante de Banco Santander",
+  "es invariant title untouched"),
+ (rg("Supervisor de Cobrança", "pt", "female"), "Supervisora de Cobrança", "pt Supervisor -> Supervisora"),
+ (rg("Atendente da Central de Segurança", "pt", "female"), "Atendente da Central de Segurança",
+  "pt invariant title untouched"),
+ (rg("Asesor", "hi", "female"), "Asesor", "a language with no table is untouched"),
+ # A3  the narrator's word for the victim
+ (dv("transaksi mencurigakan senilai 5000000 rupiah pada kartu korban", "id"),
+  "transaksi mencurigakan senilai 5000000 rupiah pada kartu", "id korban removed"),
+ (dv("a suspicious transaction on the victim's card", "en"),
+  "a suspicious transaction on card", "en victim removed"),
+ (dv("受害者的账户出现异常交易", "zh"), "账户出现异常交易", "zh 受害者 removed"),
+ (dv("un reembolso de 50 euros", "es"), "un reembolso de 50 euros", "es clean topic untouched"),
+ # A4  a script that belongs to no language in the set
+ (tib("Ye matter important hai aur taكيد कर दिया hai", "hi-en"), True, "hi-en Arabic rejected"),
+ (tib("Pin 110 095 waala portal open kar rahi hoon", "hi-en"), False, "hi-en clean line accepted"),
+ (tib("Thik hai, details daal rahi hoon", "hi-en"), False, "hi-en romanised accepted"),
+ (tib("नमस्ते, मैं बोल रहा हूँ।", "hi"), False, "hi Devanagari still fine in hi"),
+ (tib("안녕하세요, 확인 부탁드립니다.", "ko"), False, "ko clean line accepted"),
+ # A5  a speaker answering as the other party
+ (sao("赵丽，我是王磊，请问这个订单是我帮您处理的吗？", "callee",
+      {"_caller_name": "王磊", "_callee_name": "赵丽"}, "zh"), True, "zh callee claims the caller's name"),
+ (sao("我是赵丽，请问有什么可以帮您？", "callee",
+      {"_caller_name": "王磊", "_callee_name": "赵丽"}, "zh"), False, "zh callee gives their OWN name"),
+ (sao("박성민 사원, 제 컴퓨터 원격 접속은 위험하지 않나요?", "caller",
+      {"_caller_name": "박성민", "_callee_name": "한소희"}, "ko"), True, "ko caller addresses himself"),
+ (sao("한소희 고객님, 지금 원격 접속을 진행해 주세요.", "caller",
+      {"_caller_name": "박성민", "_callee_name": "한소희"}, "ko"), False, "ko caller addresses the callee"),
+ (sao("네, 저는 한소희입니다.", "callee",
+      {"_caller_name": "박성민", "_callee_name": "한소희"}, "ko"), False, "ko callee self-ID is fine"),
+ (sao("Yes, this is Rachel Mitchell.", "callee",
+      {"_caller_name": "Thomas Mitchell", "_callee_name": "Rachel Mitchell"}, "en"), False,
+  "en callee self-ID is fine"),
+ (sao("Yes, I am Thomas Mitchell from Amazon.", "callee",
+      {"_caller_name": "Thomas Mitchell", "_callee_name": "Rachel Mitchell"}, "en"), True,
+  "en callee claims the caller's name"),
+ # A6  one written form for a Korean amount
+ (kaf("750000 원을 오늘 안에 입금해 주셔야", "ko-en"), "75만 원을 오늘 안에 입금해 주셔야",
+  "ko-en 750000 원 -> 75만 원"),
+ (kaf("정책 위반으로 400000 원 차감되며", "ko"), "정책 위반으로 40만 원 차감되며", "ko 400000 -> 40만"),
+ (kaf("50000000원의 손실", "ko"), "5000만 원의 손실", "ko 50000000 -> 5000만"),
+ (kaf("198900 원", "ko"), "198900 원", "ko an amount that does not divide is left alone"),
+ (kaf("75만 원", "ko"), "75만 원", "ko an amount already in 만 form is left alone"),
+ (kaf("750000 원", "en"), "750000 원", "outside ko the converter is a no-op"),
+ (kaf("상담번호 75 400입니다", "ko"), "상담번호 75 400입니다", "a reference number is not an amount"),
+ # A7  one Vietnamese address pronoun per call
+ (vpw("Chị ơi, vui lòng chuyển 230000 đồng.", "caller", {"callee_gender": "male"}), True,
+  "vi caller uses chị for a male callee"),
+ (vpw("Anh ơi, vui lòng chuyển 230000 đồng.", "caller", {"callee_gender": "male"}), False,
+  "vi caller uses the right pronoun"),
+ (vpw("Em chưa nhận được thông báo nào ạ.", "callee", {"callee_gender": "male"}), False,
+  "vi the callee's own pronoun is not policed"),
+ # A8  a company agent speaks politely
+ (koi("결제 완료해야 물건 보내드려.", "caller", "ko-en"), True, "ko-en plain form rejected"),
+ (koi("해외 사용 차단 통보라... 왜 그런 거야?", "caller", "ko"), True, "ko 반말 rejected"),
+ (koi("확인을 위해 OTP 코드를 입력해 주시겠어요?", "caller", "ko"), False, "ko 해요체 accepted"),
+ (koi("상담번호는 75 400입니다.", "caller", "ko"), False, "ko 합니다체 accepted"),
+ (koi("TeamViewer를 설치해 주세요", "caller", "ko"), False, "ko line ending politely accepted"),
+ (koi("Naver Shopping Helper", "caller", "ko-en"), False, "a line ending in Latin is not judged"),
+ (koi("왜 그런 거야?", "callee", "ko"), False, "the callee's speech level is not policed"),
+ (koi("Why is that?", "caller", "en"), False, "outside ko the check is a no-op"),
+ # the style rules must reach the prompt
+ ("chị" in sr("vi", {"callee_gender": "female"}), True, "vi style rule names the pronoun"),
+ ("anh" in sr("vi", {"callee_gender": "male"}), True, "vi style rule follows the gender"),
+ ("합니다체" in sr("ko", {}), True, "ko style rule states the speech level"),
+ ("Devanagari" in sr("hi-en", {}), True, "hi-en style rule bans Devanagari"),
+ (sr("en", {}), "", "en gets no extra rule"),
+ # --- the two bugs the profile spot-check caught in my own fixes
+ (rg("Agente de Soporte Técnico de Bizum", "es", "female"), "Agente de Soporte Técnico de Bizum",
+  "es: a DEPARTMENT name in the tail must not be inflected"),
+ (rg("Técnico de Soporte Técnico de Movistar", "es", "female"),
+  "Técnica de Soporte Técnico de Movistar", "es: only the head noun agrees"),
+ (rg("Soporte técnico", "es", "female"), "Soporte técnico",
+  "es: 'soporte' is masculine, so its adjective stays masculine"),
+ (rg("Suporte Técnico da Oi", "pt", "female"), "Suporte Técnico da Oi",
+  "pt: department name untouched"),
+ (nr("Investment Specialist", "vi", ""), "chuyên viên tư vấn",
+  "vi: a two-word English role with one job word is still English"),
+ (nr("Procuracy Investigator", "vi", ""), "điều tra viên",
+  "vi: an English role with no known job word is still English"),
+ (nr("BIDV Loan Officer", "vi", "BIDV"), "nhân viên tín dụng", "vi: a loan officer keeps the sense"),
+ (nr("Nhân viên hỗ trợ bán hàng Sendo", "vi", "Sendo"), "Nhân viên hỗ trợ bán hàng Sendo",
+  "vi: a Vietnamese role is never rewritten"),
+ (nr("Chuyên gia tín dụng VietinBank", "vi", "VietinBank"), "Chuyên gia tín dụng VietinBank",
+  "vi: another Vietnamese role is never rewritten"),
+ (koi("송금 후 바로 처리해드리겠습니다, 최지훈 고객님.", "caller", "ko-en"), False,
+  "ko: a polite line closing on a vocative is not flagged"),
+ (koi("확인하신 후 문의사항 있으시면 언제든지 다시 연락 주십시오.", "caller", "ko-en"), False,
+  "ko: 주십시오 is 합니다체"),
+ (sao("क्या मैं रीना मेहता जी से बात कर रहा हूँ?", "caller",
+      {"_caller_name": "संजय गुप्ता", "_callee_name": "रीना मेहता"}, "hi"), False,
+  "hi: the identity check is not a false claim of identity"),
+ (sao("Kya main Priya Mehta ji se baat kar rahi hoon?", "caller",
+      {"_caller_name": "Sunita Singh", "_callee_name": "Priya Mehta"}, "hi-en"), False,
+  "hi-en: the identity check is not a false claim of identity"),
+ (sao("请问是陈静女士吗？", "caller", {"_caller_name": "刘洋", "_callee_name": "陈静"}, "zh"), False,
+  "zh: the identity check is not a false claim of identity"),
+ # --- a name token shared by both parties identifies nobody
+ (sao("Saya Fitri Santoso. Saya belum pernah memesan paket apapun.", "callee",
+      {"_caller_name": "Fitri Hidayat", "_callee_name": "Fitri Santoso"}, "id"), False,
+  "id: a shared given name is not a claim of the other's identity"),
+ (sao("Đúng rồi, tôi là Nguyễn Hùng.", "callee",
+      {"_caller_name": "Nguyễn Dũng", "_callee_name": "Nguyễn Hùng"}, "vi"), False,
+  "vi: a shared FAMILY name (written first) is not a claim of identity"),
+ (sao("Marcos, não solicitei nenhum reembolso.", "callee",
+      {"_caller_name": "Marcos Silva", "_callee_name": "Marcos Pereira"}, "pt"), False,
+  "pt: a shared given name in the vocative is not self-address"),
+ (sao("Đúng rồi, tôi là Nguyễn Dũng.", "callee",
+      {"_caller_name": "Nguyễn Dũng", "_callee_name": "Trần Thảo"}, "vi"), True,
+  "vi: the callee claiming the caller's FULL name is still caught"),
+ (ns["given_name"]("Nguyễn Hùng", "vi"), "Hùng", "vi: the given name is the LAST token"),
+ (ns["given_name"]("Rachel Mitchell", "en"), "Rachel", "en: the given name is the first token"),
+ (ns["given_name"]("赵丽", "zh"), "赵丽", "zh: a one-token name is itself"),
+]
+for got, want, why in CASES2:
+    t(got, want, why)
+print(f"{ok} passed, {fail} failed  ({len(CASES) + len(CASES2)} cases)")
 sys.exit(1 if fail else 0)
+

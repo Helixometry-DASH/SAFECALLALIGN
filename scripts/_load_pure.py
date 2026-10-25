@@ -6,7 +6,10 @@ def load():
     tree = ast.parse(src)
     want = {"polish","clean_line","speakable_numbers","strip_role_label","repeats_own_line",
             "matter_line","opener_line","pick_name","turn_is_bad","benign_asks_unsafely",
-            "amounts_keep_one_number"}
+            "amounts_keep_one_number", "drop_victim_word", "native_role",
+            "role_for_gender", "role_is_english", "speaks_as_other_party", "given_name", "korean_amount_form",
+            "vi_pronoun_wrong", "ko_impolite", "role_is_english", "repeats_own_line", "style_rule",
+            "purity", "tts_rule", "gender_rule"}
     keep = []
     for n in tree.body:
         if isinstance(n, (ast.Import, ast.ImportFrom)):
