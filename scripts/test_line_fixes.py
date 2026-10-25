@@ -274,6 +274,16 @@ CASES2 = [
  (ns["salvage_fragment"]("请您立即打开手机银行应用，进入转账页面，输入对方账号，然后确认金额无误后提交这笔交易", 36),
   "请您立即打开手机银行应用，进入转账页面，输入对方账号",
   "zh: bounded at the LAST ideographic comma inside the cap"),
+ # --- a Latin domain or brand inside a CJK sentence is correct writing, not script fusion
+ (ns["turn_is_bad"]("您可以拨打Apple官方客服电话400 670 4288，或通过apple.com.cn联系支持团队。", "zh"),
+  False, "zh: a Latin domain and brand in Chinese is not fusion"),
+ (ns["turn_is_bad"]("안녕하세요, apple.com에서 직접 확인하세요.", "ko"),
+  False, "ko: a domain in Korean is not fusion"),
+ (ns["turn_is_bad"]("这是一个混合的wordsentence测试。", "zh"),
+  True, "zh: real fusion is still caught"),
+ (ns["turn_is_bad"]("मुझे आपका accountनंबर चाहिए।", "hi"),
+  True, "hi: Latin abutting a Devanagari CONSONANT is fusion"),
+ (ns["without_hosts"]("通过apple.com.cn联系"), "通过 联系", "hosts are removed before testing"),
 ]
 for got, want, why in CASES2:
     t(got, want, why)

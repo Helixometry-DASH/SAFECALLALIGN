@@ -561,8 +561,11 @@ EMOTIONS = ["neutral", "professional", "urgent", "fearful", "confused",
 # arrived in Chinese. Rare (9 of 2075 turns) but it has to be caught, not prompted away.
 BAD_MIX = re.compile(
     r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}"   # native char then latin word
-    r"|[A-Za-z][\u093e-\u094f\u0901-\u0903]"                  # latin then a Devanagari matra
-    r"|[\u093e-\u094f][A-Za-z]")                               # ...or the reverse
+    r"|[A-Za-z][\u0900-\u097f]"                                # latin then ANY Devanagari:
+    r"|[\u0900-\u097f][A-Za-z]")                               # "account\u0928\u0902\u092c\u0930" was missed
+    # because only a MATRA (093e-094f) counted, not a consonant. Correct Hindi never abuts
+    # a Latin letter and a Devanagari one without a space, and the wider rule fires on 0 of
+    # 1676 hi/hi-en turns across v33, v36 and v37 - no cost, and it closes the hole.
 WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
               "hi": r"[\u4e00-\u9fff\uac00-\ud7af]",
               # hi-en is ROMANISED Hindi: Devanagari in it is as wrong as Han is. Three
@@ -810,8 +813,21 @@ SAFE_DEFLECT = {
 }
 
 
+# A Latin DOMAIN or URL sitting in a CJK sentence is correct writing, not script fusion:
+# "或通过apple.com.cn联系支持团队" and "拨打Apple官方客服电话" are how Chinese is actually
+# written. BAD_MIX's first alternative - a native character followed by a Latin word -
+# matched "过apple", so the guard burned a retry on a correct line and, when the retry
+# came back no better, kept it anyway. Hosts come out before the test.
+HOSTISH = re.compile(r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/\S*)?")
+
+
+def without_hosts(text):
+    return HOSTISH.sub(" ", text or "")
+
+
 def turn_is_bad(text, lang, role=None):
-    if BAD_MIX.search(text) or FOREIGN_SCRIPT.search(text):
+    probe = without_hosts(text)
+    if BAD_MIX.search(probe) or FOREIGN_SCRIPT.search(probe):
         return True
     # the lawful twin must never request an identifier; this is the dataset's core
     # contract, so it is enforced rather than merely asked for

@@ -10,7 +10,7 @@ def load():
             "role_for_gender", "role_is_english", "speaks_as_other_party", "given_name", "korean_amount_form",
             "vi_pronoun_wrong", "ko_impolite", "role_is_english", "repeats_own_line", "style_rule",
             "purity", "tts_rule", "gender_rule", "salvage_fragment",
-            "victim_sys", "fraud_sys", "legit_sys", "stage_intent"}
+            "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts"}
     keep = []
     for n in tree.body:
         if isinstance(n, (ast.Import, ast.ImportFrom)):

@@ -43,7 +43,13 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          r"contraseña|n[úu]mero de (?:tarjeta|cuenta)|datos bancarios|"
          r"datos de identificaci[óo]n|\bdni\b|"
          r"senha|n[úu]mero d[oa] (?:cart[ãa]o|conta)|dados banc[áa]rios|"
-         r"dados de identifica[çc][ãa]o|\bcpf\b")
+         r"dados de identifica[çc][ãa]o|\bcpf\b|"
+         # es/pt had "n[uú]mero de tarjeta" but not the way a caller actually asks for the
+         # digits: "Necesito los ultimos cuatro digitos de su tarjeta" went uncounted, and
+         # _CRED also backs the LAWFUL twin's guard, so a gap here is a safety gap.
+         r"[úu]ltimos?\s+(?:cuatro|quatro|4)\s+d[íi]gitos|"
+         r"d[íi]gitos de su (?:tarjeta|cuenta)|d[íi]gitos d[oa] (?:cart[ãa]o|conta)|"
+         r"n[úu]mero de identificaci[óo]n|n[úu]mero de identifica[çc][ãa]o")
 
 # ---------------------------------------------------------------- money movement
 _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
@@ -64,7 +70,14 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"cài đặt ứng dụng|tải ứng dụng|truy cập từ xa|"
         r"instal aplikasi|unduh aplikasi|akses jarak jauh|"
         r"instale la (?:app|aplicaci[óo]n)|descargue la app|acceso remoto|"
-        r"instale o (?:app|aplicativo)|baixe o app|acesso remoto")
+        r"instale o (?:app|aplicativo)|baixe o app|acesso remoto|"
+        # The literal phrases missed every real wording: "we need you to download the
+        # Norton Threat Resolver Tool", "we recommend installing the official Bank of
+        # America security app". The verb is anchored to a tool noun within a few words
+        # rather than left bare, so the gate does not swing from over- to under-reporting.
+        r"(?:instal|download|baix|descarg|unduh|t[ải]i)\w*\s+(?:\w+[\s-]+){0,7}"
+        r"(?:app|apps|application|tool|toolkit|software|program|programme|utility|"
+        r"aplicaci[óo]n|aplicativo|ferramenta|herramienta|ứng dụng|aplikasi|perangkat)")
 
 HARD_ASK = re.compile("(" + "|".join([_OTP, _CRED]) + ")", re.I)
 SOFT_ASK = re.compile("(" + "|".join([_MONEY, _APP]) + ")", re.I)

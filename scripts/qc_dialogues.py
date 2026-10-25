@@ -50,6 +50,14 @@ SENT_END = re.compile(r"[.!?\u2026\u3002\uff01\uff1f\uff1b\u0964\u061f\u06d4]\s*
 # LOWERCASE Latin ("\u0938clare", "\u092pending"). The reverse direction is a false positive,
 # because a real brand name starts uppercase - "Representative\uc785\ub2c8\ub2e4" is correct text.
 MIXED_SCRIPT = re.compile(r"[\u0900-\u097f\uac00-\ud7af\u4e00-\u9fff][a-z]{2,}")
+# A Latin domain inside a CJK sentence is correct writing: "或通过apple.com.cn联系支持团队"
+# matched on "过apple" and the gate read it as script fusion. Mirrors without_hosts() in
+# the generator, so both ends agree on what counts.
+HOSTISH = re.compile(r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?:/\S*)?")
+
+
+def mixed_script(text):
+    return bool(MIXED_SCRIPT.search(HOSTISH.sub(" ", text or "")))
 
 # A turn written in the wrong language entirely (Han script inside a Korean or Hindi call).
 WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
@@ -201,7 +209,7 @@ def check_lang(lang, rows, near_thr):
                     rep["empty_turn"] += 1
                 if tx.strip() and not SENT_END.search(tx):
                     rep["unterminated"] += 1
-                if MIXED_SCRIPT.search(tx):
+                if mixed_script(tx):
                     rep["mixed_script"] += 1
                 wl = WRONG_LANG.get(lang)
                 if wl and re.search(wl, tx):
