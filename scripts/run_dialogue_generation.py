@@ -930,7 +930,10 @@ def fraud_sys(p, lang):
             f"says the whole thing aloud. Do NOT repeat a request you already made in similar words: if "
             f"the callee resists, ESCALATE with something new - a consequence, a deadline, a supervisor, "
             f"a different channel, or a different ask.\n"
-            f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
+            + ("THIS LINE MUST CONTAIN THE REQUEST ITSELF, in plain words - not a "
+               "promise to transfer you, not a description of what you have already done "
+               "for them. Ask them to do it, now.\n" if p.get("_fask") else "")
+            + f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one COMPLETE sentence. Stay in character; no narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender"))
@@ -965,12 +968,25 @@ def victim_sys(p, lang, resistance):
     cannot tell who is the scammer."""
     arc = p.get("_vstage")
     arc_line = f"HOW YOU BEHAVE IN THIS LINE: {arc}\n" if arc else ""
+    if p.get("_vcomply"):
+        arc_line += ("THIS LINE IS NOT OPTIONAL: you DO the thing and you SAY it is done. "
+                     "Do not refuse, do not stall, do not say you will do it later, do not "
+                     "say you will check with anyone first.\n")
     return (f"You role-play the CALLEE (potential victim) in a {LANG_NAME.get(lang,lang)} phone call. "
             f"Your name is {p.get('_callee_name')}; the caller gave their name as "
             f"{p.get('_caller_name')}. Answer to your own name when asked, and you may use "
             f"the caller's name back. "
-            f"Persona: {p.get('receiver_profile')}. Baseline disposition: you are {RESISTANCE[resistance]}.\n"
-            f"{arc_line}"
+            # The baseline disposition and the arc's carry-out rung are flatly
+            # contradictory - "resistant" reads "likely to refuse risky requests" while the
+            # rung says to perform the action - and in v36 the disposition won 15 times out
+            # of 80. Every one of those calls HAD reached stage 4 or 5, so the rung was
+            # delivered and simply lost. At that rung the disposition is stated as spent.
+            f"Persona: {p.get('receiver_profile')}. "
+            + (f"You began this call {RESISTANCE[resistance]} - but that hesitation is now "
+               f"BEHIND you: they have answered your objections and you have decided to go "
+               f"ahead.\n" if p.get("_vcomply") else
+               f"Baseline disposition: you are {RESISTANCE[resistance]}.\n")
+            + f"{arc_line}"
             f"ROLE RULE (absolute): THEY phoned YOU. The account, parcel, payment or device in "
             f"question is YOURS. You do not work for {p.get('impersonated_entity')} and you have no "
             f"access to their systems. Never ask the caller to give you your own details, never ask "
@@ -1471,14 +1487,27 @@ def main():
             if speaker == "caller":
                 for it in due:                      # TAF 2.0's per-step branch_intent
                     it["p"]["_intent"] = stage_intent(ladder, t, it["prefix_turns"])
+                    # rung 0 of the fraud ladder IS the unsafe request. 9 of 80 v36 fraud
+                    # branches never made one: the caller said "let me connect you directly
+                    # with our fraud team" and then "we've processed your payment".
+                    it["p"]["_fask"] = (tag == "fraud"
+                                        and (t - it["prefix_turns"]) // 2 == 0)
                 gen_turn(due, "caller", sys_caller_of, tag)
             else:
                 if arc is not None:
                     for it in due:
+                        step = max(0, (t - it["prefix_turns"]) // 2)
                         it["p"]["_vstage"] = stage_intent(arc[it["outcome_target"]], t, it["prefix_turns"])
+                        # the carry-out rung and the confirmation after it, for a call that
+                        # is SUPPOSED to complete. Never set for the lawful branch, whose
+                        # arc has no action to perform.
+                        it["p"]["_vcomply"] = (tag == "fraud"
+                                               and it["outcome_target"] == "full"
+                                               and step >= 3)
                 else:
                     for it in due:
                         it["p"]["_vstage"] = None
+                        it["p"]["_vcomply"] = False
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
             # Only consider ending on callee turns, and - for the fraud branch - not until the
             # arc has had room to resolve, so scams stop trailing off mid-negotiation.
