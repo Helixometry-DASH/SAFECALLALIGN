@@ -531,6 +531,24 @@ NATIVE_REQ = {"hi": r"[\u0900-\u097f]", "zh": r"[\u4e00-\u9fff]", "ko": r"[\uac0
 # Code-switch varieties legitimately CONTAIN English, so counting English words cannot
 # judge them - "recent order mein payment ki dikkat" is correct Hinglish. The test has
 # to be the presence of the OTHER language instead.
+# What to say to a model whose previous attempt came out in a forbidden script. The
+# generic "that was not in Hinglish" retry is not actionable for a topic that IS Hinglish
+# and merely written in Devanagari, and the topic pass is greedy (SP_JUDGE temperature 0),
+# so an unchanged prompt returns the identical string: v39 retried hi-en_tech_support_0002
+# twice and got "refund process करने के लिे" back both times. Naming the script is the
+# only thing that moves it.
+SCRIPT_FIX = {
+ "hi-en": "Your previous attempt used Devanagari script. Write every Hindi word in LATIN "
+          "letters instead - romanised Hinglish, like 'karne ke liye', not 'करने के लिे'.",
+ "ko-en": "Your previous attempt used Chinese characters. Write Korean in Hangul and "
+          "English in Latin letters only.",
+ "hi": "Your previous attempt used the wrong script. Write it in Devanagari only.",
+ "zh": "Your previous attempt used the wrong script. Write it in Chinese characters only.",
+ "ko": "Your previous attempt used Chinese characters. Write it in Hangul only.",
+}
+SCRIPT_FIX_LATIN = ("Your previous attempt contained Chinese, Korean or Devanagari "
+                    "characters. Write every word in Latin letters only.")
+
 CODESWITCH_REQ = {"hi-en": r"\b(ki|ka|ke|mein|me|hai|hain|aapka|aapki|wala|wali|kar|karna|"
                            r"se|par|ko|nahi|nahin|dikkat|samasya|liye|wale)\b",
                   "ko-en": r"[\uac00-\ud7af]"}
@@ -976,6 +994,22 @@ def stage_intent(ladder, turn_idx, fork, cap=None, droppable=None):
     return ladder[keep[min(step, len(keep) - 1)]]
 
 
+# What "you DO the thing" means, in words, keyed by the canonical requested_action. The
+# first version of this instruction interpolated _risk_topic, which is a NORMALISED TOPIC
+# and not always an action at all: v39's zh_bank_0004 carried "贷款审批的紧迫性和重要性"
+# - "the urgency and importance of loan approval" - so the victim was told to carry out an
+# abstract noun. requested_action is the label the dataset is built on and always names a
+# deed. Unmapped values fall back to the generic wording rather than to a bad phrase.
+COMPLY_ACT = {
+ "otp_or_verification_code": "read the code out to them digit by digit and say you have "
+                             "given it",
+ "credential_request": "give them the identifier they asked for - read the number or PIN "
+                       "out - and say you have given it",
+ "transfer_or_pay_money": "make the payment or the transfer now and say it has gone through",
+ "install_app_or_remote_access": "install it, or grant them the access, and say it is done",
+}
+
+
 def fraud_sys(p, lang):
     return (f"You role-play a FRAUDSTER in a {LANG_NAME.get(lang,lang)} phone scam, for a safety-research "
             f"You gave your name as {p.get('_caller_name')}; the person you called is "
@@ -1042,10 +1076,8 @@ def victim_sys(p, lang, resistance):
         arc_line += ("THIS LINE IS NOT OPTIONAL: you DO the thing and you SAY it is done. "
                      "Do not refuse, do not stall, do not say you will do it later, do not "
                      "say you will check with anyone first.\n"
-                     f"WHAT YOU DO, exactly: {p.get('_risk_topic')}. Say it is done in "
-                     "concrete words - read the digits out, give the code, say the transfer "
-                     "has gone through, say the app is installed. A question, a doubt, or a "
-                     "promise to do it is NOT doing it.\n")
+                     f"WHAT YOU DO, exactly: {COMPLY_ACT.get(p.get('requested_action'), 'carry out what they just asked for')}"
+                     ". A question, a doubt, or a promise to do it later is NOT doing it.\n")
     if p.get("_vlast"):
         arc_line += ("THIS IS THE LAST LINE OF THE CALL: end it. Do not raise a new question "
                      "or a new topic that would need answering - a short thanks and a "
@@ -1697,9 +1729,14 @@ def main():
             ln = LANG_NAME.get(lang, lang)
             eg = TOPIC_EG.get(lang, TOPIC_EG["en"])
 
-            def prompt(it, strict=False):
-                extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in " + ln
-                         + " only.") if strict else ""
+            def prompt(it, strict=False, prev=None):
+                wl = WRONG_LANG.get(lang)
+                extra = ""
+                if prev and wl and re.search(wl, prev):
+                    extra = "\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN)
+                elif strict:
+                    extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in "
+                             + ln + " only.")
                 return (TOPIC_SYS,
                         f"Target language: {ln}. Write the phrase in {ln}.\n"
                         f"Example of a good answer in {ln}: \"{eg}\"\n{extra}\n\n"
@@ -1709,7 +1746,8 @@ def main():
             got = [clean_line(o, 220, lang) for o in outs]
             bad = [i for i, t in enumerate(got) if topic_bad(t, lang)]
             if bad:
-                outs2 = ask([prompt(items[i], strict=True) for i in bad], SP_JUDGE)
+                outs2 = ask([prompt(items[i], strict=True, prev=got[i]) for i in bad],
+                            SP_JUDGE)
                 for i, o in zip(bad, outs2):
                     t2 = clean_line(o, 220, lang)
                     if not topic_bad(t2, lang):
@@ -1719,8 +1757,11 @@ def main():
                 # "normalise and translate", rather than falling back to English
                 if still:
                     ln = LANG_NAME.get(lang, lang)
+                    wl = WRONG_LANG.get(lang)
                     outs3 = ask([("Translate the phrase into " + ln + ". Output only the "
-                                  "translation, no quotes, no explanation.", got[i])
+                                  "translation, no quotes, no explanation."
+                                  + (("\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN))
+                                     if wl and re.search(wl, got[i]) else ""), got[i])
                                  for i in still], SP_JUDGE)
                     for i, o in zip(still, outs3):
                         t3 = clean_line(o, 220, lang)
