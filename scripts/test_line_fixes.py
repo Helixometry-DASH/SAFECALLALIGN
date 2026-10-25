@@ -304,6 +304,42 @@ CASES2 = [
 ]
 for got, want, why in CASES2:
     t(got, want, why)
-print(f"{ok} passed, {fail} failed  ({len(CASES) + len(CASES2)} cases)")
+# --- the per-language forbidden-script table. Each of Han, Hangul and Devanagari is
+# --- correct SOMEWHERE in the set, so none of them can live in FOREIGN_SCRIPT; before
+# --- the table was filled in, v38's "we've only got二十 minutes" was clean English and
+# --- v36's "BIDV绠对不会 yeu cau anh cung cap ma OTP" was clean Vietnamese.
+CASES3 = [
+ (ns["turn_is_bad"]("If we don't resolve this within二十 minutes, your order is cancelled.", "en"),
+  True, "en: Han digits in an English call"),
+ (ns["turn_is_bad"]("chị cần thanh toán ngay hôm nay để dừng扣.", "vi"),
+  True, "vi: Han verb in a Vietnamese call"),
+ (ns["turn_is_bad"]("Tôi xin nhắc lại, BIDV绠对不会 yêu cầu anh cung cấp mã OTP.", "vi"),
+  True, "vi: the lawful twin's own warning, in Chinese"),
+ (ns["turn_is_bad"]("¿Puede darme otro método para verificar que es真的 de Santander?", "es"),
+  True, "es: Han inside Spanish"),
+ (ns["turn_is_bad"]("السلام charge of twenty dollars", "en"),
+  True, "en: Arabic still caught by FOREIGN_SCRIPT"),
+ # the languages that OWN each script keep it
+ (ns["turn_is_bad"]("您好，我是招商银行的张伟，工号 58 454。", "zh"),
+  False, "zh: Han is correct Chinese"),
+ (ns["turn_is_bad"]("안녕하세요, KB국림은행 김민준입니다. 상단번호 61 938.", "ko"),
+  False, "ko: Hangul is correct Korean"),
+ (ns["turn_is_bad"]("अनुरोध है कि आप अपना OTP साझा न करें।", "hi"),
+  False, "hi: Devanagari is correct Hindi"),
+ (ns["turn_is_bad"]("감사합니다. 최근 transaction의 account details 확인 관련해서 연락드렸습니다.", "ko-en"),
+  False, "ko-en: Hangul plus Latin is the whole point of Konglish"),
+ (ns["turn_is_bad"]("Main Amazon customer service se baat kar raha hoon, refund ke liye.", "hi-en"),
+  False, "hi-en: romanised Hindi passes"),
+ # topic_bad screens the one model string that reaches turn 3 of BOTH twins
+ (ns["topic_bad"]("Amazon order par overpayment aur refund process करने के लिे", "hi-en"),
+  True, "hi-en topic: Devanagari would enter the shared prefix of both branches"),
+ (ns["topic_bad"]("Amazon order par overpayment aur refund process karne ke liye", "hi-en"),
+  False, "hi-en topic: the romanised form is what belongs there"),
+ (ns["topic_bad"]("最近一笔可疑的转账需要核实", "zh"),
+  False, "zh topic: Han is correct"),
+]
+for got, want, why in CASES3:
+    t(got, want, why)
+print(f"{ok} passed, {fail} failed  ({len(CASES) + len(CASES2) + len(CASES3)} cases)")
 sys.exit(1 if fail else 0)
 

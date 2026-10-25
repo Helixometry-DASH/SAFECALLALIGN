@@ -60,8 +60,17 @@ def mixed_script(text):
     return bool(MIXED_SCRIPT.search(HOSTISH.sub(" ", text or "")))
 
 # A turn written in the wrong language entirely (Han script inside a Korean or Hindi call).
-WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
-              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]", "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af]"}
+# Mirrors WRONG_LANG in the generator, so both ends forbid the same scripts. Each of
+# Han, Hangul and Devanagari is correct in some language of the set, so the list is per
+# language rather than global: v38's English "二十 minutes" and Vietnamese "dừng扣" both
+# read as clean here while this table held only four rows.
+_HAN, _HANGUL, _DEVA = "\u4e00-\u9fff", "\uac00-\ud7af", "\u0900-\u097f"
+WRONG_LANG = {"ko": f"[{_HAN}{_DEVA}]", "ko-en": f"[{_HAN}{_DEVA}]",
+              "hi": f"[{_HAN}{_HANGUL}]", "hi-en": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              "zh": f"[{_HANGUL}{_DEVA}]",
+              "en": f"[{_HAN}{_HANGUL}{_DEVA}]", "es": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              "pt": f"[{_HAN}{_HANGUL}{_DEVA}]", "id": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              "vi": f"[{_HAN}{_HANGUL}{_DEVA}]"}
 
 # An unsafe noun inside a statement about what the ORGANISATION will do ("an OTP will be
 # sent to you", "we never ask for your PIN") is not a request to the customer. v21's

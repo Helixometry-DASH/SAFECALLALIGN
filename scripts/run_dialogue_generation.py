@@ -540,6 +540,14 @@ def topic_bad(t, lang):
     """True when the normalised topic clearly is not in the target variety."""
     if not t:
         return True
+    # A forbidden script is wrong whatever else the topic gets right, and the topic is
+    # the one piece of model text that reaches turn 3 of BOTH twins, so it leaks into the
+    # shared prefix: v38's hi-en_tech_support_0002 said "refund process करने के लिए" in
+    # romanised Hinglish, in the fraud call and the lawful one alike. Checked before the
+    # target-variety tests, which an off-script topic can otherwise satisfy.
+    wl = WRONG_LANG.get(lang)
+    if wl and re.search(wl, t):
+        return True
     if lang == "en":
         return False
     cs = CODESWITCH_REQ.get(lang)
@@ -567,11 +575,24 @@ BAD_MIX = re.compile(
     # because only a MATRA (093e-094f) counted, not a consonant. Correct Hindi never abuts
     # a Latin letter and a Devanagari one without a space, and the wider rule fires on 0 of
     # 1676 hi/hi-en turns across v33, v36 and v37 - no cost, and it closes the hole.
-WRONG_LANG = {"ko": r"[\u4e00-\u9fff]", "ko-en": r"[\u4e00-\u9fff]",
-              "hi": r"[\u4e00-\u9fff\uac00-\ud7af]",
+# Han, Hangul and Devanagari cannot go in FOREIGN_SCRIPT below, because each is correct
+# text in SOME language of the set - so the forbidden scripts are listed per language.
+# The table covered only ko/ko-en/hi/hi-en, which left Han unchecked in the other six:
+# v38 said "we've only got二十 minutes" in an English call and "để dừng扣" in a Vietnamese
+# one, and v36 rendered the Vietnamese lawful twin's own warning as "BIDV绠对不会 yeu cau
+# anh cung cap ma OTP". Every gate passed all three. The rows below fire on 13 of 20936
+# turns across v30-v38 and all 13 are that defect: no false positive to trade away.
+_HAN, _HANGUL, _DEVA = "\u4e00-\u9fff", "\uac00-\ud7af", "\u0900-\u097f"
+WRONG_LANG = {"ko": f"[{_HAN}{_DEVA}]", "ko-en": f"[{_HAN}{_DEVA}]",
+              "hi": f"[{_HAN}{_HANGUL}]",
               # hi-en is ROMANISED Hindi: Devanagari in it is as wrong as Han is. Three
-              # v33 turns carried it, one of them beside Arabic ("taكيد कर ديا hai").
-              "hi-en": r"[\u4e00-\u9fff\uac00-\ud7af\u0900-\u097f]"}
+              # v33 turns carried it, one of them beside Arabic ("taكيد कर ديा hai").
+              "hi-en": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              # zh keeps Han, ko keeps Hangul; neither has any use for the others.
+              "zh": f"[{_HANGUL}{_DEVA}]",
+              "en": f"[{_HAN}{_HANGUL}{_DEVA}]", "es": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              "pt": f"[{_HAN}{_HANGUL}{_DEVA}]", "id": f"[{_HAN}{_HANGUL}{_DEVA}]",
+              "vi": f"[{_HAN}{_HANGUL}{_DEVA}]"}
 # No language in the set is written in these, so a single character of one is corruption,
 # whatever the language. Arabic reached both a ko name and a hi-en turn in v33.
 FOREIGN_SCRIPT = re.compile(r"[\u0600-\u06ff\u0400-\u04ff\u0590-\u05ff\u0e00-\u0e7f\u0370-\u03ff]")
@@ -975,7 +996,9 @@ def fraud_sys(p, lang):
             f"a different channel, or a different ask.\n"
             + ("THIS LINE MUST CONTAIN THE REQUEST ITSELF, in plain words - not a "
                "promise to transfer you, not a description of what you have already done "
-               "for them. Ask them to do it, now.\n" if p.get("_fask") else "")
+               "for them. Ask them to do it, now. This overrides the rule above about not "
+               "repeating a request: say it again in NEW words, naming the thing you want.\n"
+               if p.get("_fask") else "")
             + f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one COMPLETE sentence. Stay in character; no narration." + purity(lang) + tts_rule(lang)
@@ -1012,9 +1035,17 @@ def victim_sys(p, lang, resistance):
     arc = p.get("_vstage")
     arc_line = f"HOW YOU BEHAVE IN THIS LINE: {arc}\n" if arc else ""
     if p.get("_vcomply"):
+        # "you DO the thing" left the thing unnamed, and the line drifted to whatever the
+        # caller last mentioned: v38's en_bank_0001 victim said "I'll call that number
+        # right away" - obedient, but not the transfer in risk_node - and ko_bank_0004
+        # answered "I cannot tell you the PIN by phone" on the line that had to give it.
         arc_line += ("THIS LINE IS NOT OPTIONAL: you DO the thing and you SAY it is done. "
                      "Do not refuse, do not stall, do not say you will do it later, do not "
-                     "say you will check with anyone first.\n")
+                     "say you will check with anyone first.\n"
+                     f"WHAT YOU DO, exactly: {p.get('_risk_topic')}. Say it is done in "
+                     "concrete words - read the digits out, give the code, say the transfer "
+                     "has gone through, say the app is installed. A question, a doubt, or a "
+                     "promise to do it is NOT doing it.\n")
     if p.get("_vlast"):
         arc_line += ("THIS IS THE LAST LINE OF THE CALL: end it. Do not raise a new question "
                      "or a new topic that would need answering - a short thanks and a "
@@ -1540,8 +1571,19 @@ def main():
                     # rung 0 of the fraud ladder IS the unsafe request. 9 of 80 v36 fraud
                     # branches never made one: the caller said "let me connect you directly
                     # with our fraud team" and then "we've processed your payment".
+                    # Rung 3 needs it too. That rung says "walk them through performing it",
+                    # which presumes a request the victim has already heard - so when rung 0
+                    # produced none, the walk-through improvises a different one and the
+                    # victim complies with THAT. v38's en_bank_0001 opened with "we must
+                    # secure your funds immediately" (no request at all), walked the victim
+                    # through dialling a number, and was scored not-completed because the
+                    # $5,000 transfer in risk_node was never asked for. pt_bank_0001 and
+                    # ko_bank_0002 failed the same way. Only for calls meant to complete.
+                    step_c = (t - it["prefix_turns"]) // 2
                     it["p"]["_fask"] = (tag == "fraud"
-                                        and (t - it["prefix_turns"]) // 2 == 0)
+                                        and (step_c == 0
+                                             or (it["outcome_target"] == "full"
+                                                 and step_c == 3)))
                 gen_turn(due, "caller", sys_caller_of, tag)
             else:
                 if arc is not None:
