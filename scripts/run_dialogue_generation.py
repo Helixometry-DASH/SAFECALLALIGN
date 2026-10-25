@@ -1130,7 +1130,16 @@ def main():
             # need a name; the reference number is what makes the intro sound official.
             # Digits are grouped with spaces so the TTS stage reads them as digits.
             p["_caller_name"] = pick_name(lang, p.get("caller_gender"), rng)
-            p["_callee_name"] = pick_name(lang, p.get("callee_gender"), rng)
+            # The two must not be the same person: zh drew "我叫张敏 ... 请问是张敏吗？" and ko
+            # "저는 ... 최지훈입니다 ... 최지훈 고객님 맞으십니까?" - the caller asking for themselves,
+            # in the templated opener. zh and ko have no surname list, so a collision is a
+            # 1-in-6 draw there. A shared given name is as confusing (pt drew Marcos and
+            # Marcos Pereira), so the first name has to differ too.
+            for _ in range(12):
+                p["_callee_name"] = pick_name(lang, p.get("callee_gender"), rng)
+                if (p["_callee_name"] != p["_caller_name"]
+                        and p["_callee_name"].split()[0] != p["_caller_name"].split()[0]):
+                    break
             p["_ref"] = f"{rng.randint(10, 99)} {rng.randint(100, 999)}"
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
                           # ONE cap for BOTH siblings - drawn once, rounded up to even so
