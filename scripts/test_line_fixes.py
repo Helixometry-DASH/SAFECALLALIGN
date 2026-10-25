@@ -284,13 +284,21 @@ CASES2 = [
  (ns["turn_is_bad"]("मुझे आपका accountनंबर चाहिए।", "hi"),
   True, "hi: Latin abutting a Devanagari CONSONANT is fusion"),
  (ns["without_hosts"]("通过apple.com.cn联系"), "通过 联系", "hosts are removed before testing"),
- # --- a compressed ladder always lands its CLOSING rung, whatever the call's length
- ([ns["stage_intent"](list(range(6)), t_, 4, 12) for t_ in range(4, 12) if t_ % 2 == 0],
-  [0, 2, 3, 5], "12-turn call: a middle rung is dropped, never the close"),
- ([ns["stage_intent"](list(range(6)), t_, 4, 14) for t_ in range(4, 14) if t_ % 2 == 1],
-  [0, 1, 2, 4, 5], "14-turn call: the callee also ends on the close"),
- ([ns["stage_intent"](list(range(6)), t_, 4, 16) for t_ in range(4, 16) if t_ % 2 == 0],
+ # --- a compressed ladder drops the rungs it is TOLD it may drop, never the ending and
+ # --- never the warning: proportional mapping threw rung 3 away in every 14-turn call
+ # --- and benign_disowns_ask fell 59 -> 35 because of it.
+ ([ns["stage_intent"](list(range(6)), t_, 4, 12, ns["BENIGN_DROPPABLE"])
+   for t_ in range(4, 12) if t_ % 2 == 0],
+  [0, 3, 4, 5], "12-turn call: 'what happens next' and 'already done' go, warning stays"),
+ ([ns["stage_intent"](list(range(6)), t_, 4, 14, ns["BENIGN_DROPPABLE"])
+   for t_ in range(4, 14) if t_ % 2 == 1],
+  [0, 1, 3, 4, 5], "14-turn call: only 'what happens next' goes"),
+ ([ns["stage_intent"](list(range(6)), t_, 4, 16, ns["BENIGN_DROPPABLE"])
+   for t_ in range(4, 16) if t_ % 2 == 0],
   [0, 1, 2, 3, 4, 5], "16-turn call: every rung used once"),
+ # the close is the last rung at EVERY length, and no rung is ever used twice
+ (all(ns["stage_intent"](list(range(6)), c - 1, 4, c, ns["BENIGN_DROPPABLE"]) == 5
+      for c in (12, 14, 16)), True, "the close always lands on the final turn"),
  ([ns["stage_intent"](list(range(6)), t_, 4) for t_ in range(4, 12) if t_ % 2 == 0],
   [0, 1, 2, 3], "unscaled (the fraud ladder) is unchanged - it CLAMPS as before"),
 ]

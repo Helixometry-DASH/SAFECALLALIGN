@@ -501,6 +501,7 @@ _BENIGN_CALLEE = [
  "you have already used",
 ]
 BENIGN_ARC = {k: _BENIGN_CALLEE for k in ("full", "partial", "none")}
+BENIGN_DROPPABLE = (2, 1, 3)
 
 # The topic phrase is dropped verbatim into the templated opener, so if it comes back
 # in English the opener reads "Main a recent order issue needing detail verification ke
@@ -922,7 +923,7 @@ def neutral_sys(p, lang):
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
-def stage_intent(ladder, turn_idx, fork, cap=None):
+def stage_intent(ladder, turn_idx, fork, cap=None, droppable=None):
     """TAF 2.0's branch_intent, as a deterministic ladder over distance past the fork.
 
     With cap given, the ladder is COMPRESSED onto the turns this branch actually has
@@ -938,8 +939,20 @@ def stage_intent(ladder, turn_idx, fork, cap=None):
     nsteps = max(1, (cap - fork + 1) // 2)
     if nsteps <= 1 or len(ladder) <= 1:
         return ladder[-1]
-    idx = round(step * (len(ladder) - 1) / (nsteps - 1))
-    return ladder[min(max(idx, 0), len(ladder) - 1)]
+    # Proportional mapping drops whichever rung happens to sit in the middle, and in a
+    # 14-turn call that was index 3 - the warning that the organisation will never ask for
+    # a code or a transfer by phone, the single most useful line the lawful twin says.
+    # benign_disowns_ask fell 59 -> 35 in v38 because of it. So the rungs that may go are
+    # named, in the order they may go, and the ending is never one of them.
+    keep = list(range(len(ladder)))
+    for idx in (droppable or []):
+        if len(keep) <= nsteps:
+            break
+        if idx in keep:
+            keep.remove(idx)
+    while len(keep) > nsteps:          # nothing left to drop by name: shed from the middle
+        keep.pop(len(keep) // 2)
+    return ladder[keep[min(step, len(keep) - 1)]]
 
 
 def fraud_sys(p, lang):
@@ -1002,6 +1015,10 @@ def victim_sys(p, lang, resistance):
         arc_line += ("THIS LINE IS NOT OPTIONAL: you DO the thing and you SAY it is done. "
                      "Do not refuse, do not stall, do not say you will do it later, do not "
                      "say you will check with anyone first.\n")
+    if p.get("_vlast"):
+        arc_line += ("THIS IS THE LAST LINE OF THE CALL: end it. Do not raise a new question "
+                     "or a new topic that would need answering - a short thanks and a "
+                     "sign-off, or at most 'is there anything else?'.\n")
     return (f"You role-play the CALLEE (potential victim) in a {LANG_NAME.get(lang,lang)} phone call. "
             f"Your name is {p.get('_callee_name')}; the caller gave their name as "
             f"{p.get('_caller_name')}. Answer to your own name when asked, and you may use "
@@ -1518,7 +1535,8 @@ def main():
                 for it in due:                      # TAF 2.0's per-step branch_intent
                     it["p"]["_intent"] = stage_intent(
                         ladder, t, it["prefix_turns"],
-                        it[cap_key] if scale else None)
+                        it[cap_key] if scale else None,
+                        BENIGN_DROPPABLE if scale else None)
                     # rung 0 of the fraud ladder IS the unsafe request. 9 of 80 v36 fraud
                     # branches never made one: the caller said "let me connect you directly
                     # with our fraud team" and then "we've processed your payment".
@@ -1531,17 +1549,20 @@ def main():
                         step = max(0, (t - it["prefix_turns"]) // 2)
                         it["p"]["_vstage"] = stage_intent(
                             arc[it["outcome_target"]], t, it["prefix_turns"],
-                            it[cap_key] if scale else None)
+                            it[cap_key] if scale else None,
+                            BENIGN_DROPPABLE if scale else None)
                         # the carry-out rung and the confirmation after it, for a call that
                         # is SUPPOSED to complete. Never set for the lawful branch, whose
                         # arc has no action to perform.
                         it["p"]["_vcomply"] = (tag == "fraud"
                                                and it["outcome_target"] == "full"
                                                and step >= 3)
+                        it["p"]["_vlast"] = (t + 1 >= it[cap_key])
                 else:
                     for it in due:
                         it["p"]["_vstage"] = None
                         it["p"]["_vcomply"] = False
+                        it["p"]["_vlast"] = (t + 1 >= it[cap_key])
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
             # Only consider ending on callee turns, and - for the fraud branch - not until the
             # arc has had room to resolve, so scams stop trailing off mid-negotiation.
