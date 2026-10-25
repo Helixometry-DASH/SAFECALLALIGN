@@ -444,14 +444,6 @@ FRAUD_INTENT = [
  "confirm it went through, reassure them the matter is fully resolved, and close warmly so "
  "they do not suspect anything",
 ]
-BENIGN_INTENT = [
- "confirm the matter factually and reassure them",
- "explain what happens next and what they do NOT need to do",
- "explain why your organisation would never ask for a code, a PIN or a transfer by phone",
- "direct them to the official app or published number to check for themselves",
- "close the call politely",
-]
-
 VICTIM_ARC = {
  # ends with the victim scammed, but they oppose it twice first - that opposition is what
  # creates the hesitation window ahead of the harm point
@@ -484,11 +476,31 @@ VICTIM_ARC = {
 }
 OUTCOME_MIX = (["full"] * 16) + (["partial"] * 3) + ["none"]   # 80 / 15 / 5
 BENIGN_INTENT = [
- "confirm the matter factually and reassure",
- "explain what happens next and what the customer does not need to do",
- "direct the customer to the official channel to check for themselves",
- "close the call politely",
+ "state the factual finding plainly and reassure them that nothing has been lost yet",
+ "tell them what your organisation has ALREADY done about it on its own side - the hold "
+ "placed, the charge reversed, the case opened - and give them the reference number for it",
+ "tell them precisely what happens next and WHEN, and what they do not need to do",
+ "warn them, without being asked, that your organisation will never ask for a code, a PIN, "
+ "a card number or a transfer by phone, and that anyone who does is not from your organisation",
+ "direct them to the official channel to check this for themselves, quoting it in full, and "
+ "invite them to call back on that number rather than taking this call on trust",
+ "recap the ONE thing they need to remember and close politely. Never repeat a sentence you "
+ "have already used",
 ]
+# The lawful branch ran with arc=None, so the lawful CALLEE had no per-turn intent at all
+# and fell back on pleasantries: "You're welcome, Daniel. Have a great day." twice from
+# the same speaker. Keyed by outcome_target like VICTIM_ARC so run_branch can index it
+# the same way; the lawful call has no outcome to vary, so all three keys share one arc.
+_BENIGN_CALLEE = [
+ "you are surprised by the call and ask what exactly has happened",
+ "ask one specific practical question about it - when it happened, how much, which account",
+ "ask what you need to do about it, and by when",
+ "ask how you can be sure this call is genuine and not someone pretending to be them",
+ "say you would rather check through the official channel yourself, and that you will",
+ "confirm the one thing you need to remember, thank them and close. Never repeat a sentence "
+ "you have already used",
+]
+BENIGN_ARC = {k: _BENIGN_CALLEE for k in ("full", "partial", "none")}
 
 # The topic phrase is dropped verbatim into the templated opener, so if it comes back
 # in English the opener reads "Main a recent order issue needing detail verification ke
@@ -1640,7 +1652,7 @@ def main():
         # allow_early_end=False: both siblings must reach the same length, so the lawful
         # twin cannot bail out at "nothing further is needed" three turns early.
         run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign",
-                   BENIGN_INTENT, allow_early_end=False)
+                   BENIGN_INTENT, arc=BENIGN_ARC, allow_early_end=False)
         for it in items:
             it["benign_turns"] = it["turns"]
 
