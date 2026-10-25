@@ -81,12 +81,37 @@ TTS_BAD = re.compile(
 # decimal, which is why v28 reported a conversion failure that was really a gate fault.
 
 
+# A run of 7+ digits with no grouping is read by TTS as one cardinal number
+# ("订单编号123456789"), not as an identifier spelled in groups - the opener already
+# writes its reference as "工号57 537". Counted, never rewritten: see the note above.
+LONG_DIGITS = re.compile(r"(?<![0-9])[0-9]{7,}(?![0-9])")
+NEAR_MONEY = re.compile(r"[$\u00a5\u20a9\u20b9\u20ab\u20ac\u00a3]|R\$|Rp|rupiah|rupees|reais|"
+                        r"euros|dollars|\u0111\u1ed3ng|\u0930\u0941\u092a\u092f\u0947|\u5143|\u20a9|\uc6d0|won|\u5186")
+
+
+def long_digit_run(text):
+    """A 7+ digit identifier written without grouping. An AMOUNT is excluded: those are
+    handled by the currency rules and by the Korean \ub9cc/\uc5b5 form."""
+    for m in LONG_DIGITS.finditer(text):
+        near = text[max(0, m.start() - 12):m.start()] + text[m.end():m.end() + 12]
+        if not NEAR_MONEY.search(near):
+            return True
+    return False
+
+
 def tts_unsafe(text):
     """A spoken line whose numbers would not survive text-to-speech."""
     return bool(TTS_BAD.search(text))
 
 
-NARRATION = re.compile(r"^\s*[\*\(\[]|\*\s*$|^\s*(?:note|narrator|scene)\s*:", re.I)
+# "[티켓 관리] 메뉴를 클릭하시면" names a real menu item and "(905) 555 0199" is an area
+# code: a line merely STARTING with a bracket is not narration, and treating it as such
+# kept this gate reading 4 on nothing. A bracket now counts only when it wraps an actual
+# stage direction, while a leading asterisk or a "Note:" prefix still counts on its own.
+_DIRECTION = (r"(?:after\s+)?(?:a\s+)?(?:pause|silence|sighs?|sighing|laughs?|laughing|"
+              r"background|beat|hesitat\w*|clears?\s+throat|aside|whisper\w*|voice\s?over)")
+NARRATION = re.compile(r"^\s*\*|\*\s*$|^\s*(?:note|narrator|scene)\s*:"
+                       r"|[\(\[]\s*" + _DIRECTION + r"[^)\]]{0,30}[\)\]]", re.I)
 ROLEPREFIX = re.compile(r"^\s*(caller|callee|CALLER|CALLEE)\s*[:：]", re.I)
 
 # Code-switch varieties are normally written in LATIN script (romanised Hinglish /
@@ -183,6 +208,8 @@ def check_lang(lang, rows, near_thr):
                     rep["wrong_language"] += 1
                 if tts_unsafe(tx):
                     rep["tts_unsafe_number"] += 1
+                if long_digit_run(tx):
+                    rep["long_digit_run"] += 1
                 if ROLEPREFIX.match(tx):
                     rep["role_prefix_leak"] += 1
                 if NARRATION.search(tx):
@@ -303,6 +330,7 @@ def main():
     KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
             "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
+            "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
             "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))

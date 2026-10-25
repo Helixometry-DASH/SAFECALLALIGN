@@ -126,7 +126,9 @@ BREVITY_DEFAULT = "at most 16 words"
 # ("रवि शARMA", "हस्तकshan") and leaked meta-text, which is what looked like English
 # loanwords. The cap on FINAL length stays CHAR_CAP; this only gives the model room
 # to finish its sentence inside that cap.
-MAX_TOK = {"hi": 150, "hi-en": 150, "zh": 110, "ko": 120, "ko-en": 120}
+MAX_TOK = {"hi": 150, "hi-en": 150, "zh": 110, "ko": 120, "ko-en": 120,
+           # measured, not guessed: CHAR_CAP / median chars-per-token, times ~1.6
+           "id": 72, "es": 56, "pt": 56}
 MAX_TOK_DEFAULT = 48   # v10/v11 value - English was never truncating (1% unterminated),
                        # so the Hindi fix must not raise it. RULE: a per-language defect
                        # gets a per-language fix; never move a default that a healthy
@@ -325,7 +327,7 @@ OPENER = {
  "hi-en": ("Hello ji, main {cname}, {ent} se. Reference {ref}. Kya main {vname} ji se baat kar {v}?",
            "Hello ji, main {cname}, {role}. Reference {ref}. Kya main {vname} ji se baat kar {v}?"),
  "zh":    ("您好，我叫{cname}，是{ent}的{role}，工号{ref}。请问是{vname}{hon}吗？",
-           "您好，我叫{cname}，是{role}，工号{ref}。请问是{vname}吗？"),
+           "您好，我叫{cname}，是{role}，工号{ref}。请问是{vname}{hon}吗？"),
  "ko":    ("안녕하세요, 저는 {ent} {role} {cname}입니다. 상담번호는 {ref}입니다. {vname} 고객님 맞으십니까?",
            "안녕하세요, 저는 {role} {cname}입니다. 상담번호 {ref}입니다. {vname} 고객님 맞으십니까?"),
  "ko-en": ("안녕하세요, {ent} {cname}입니다. 상담번호 {ref}. {vname} 고객님 맞으십니까?",
@@ -700,12 +702,20 @@ def ko_impolite(text, speaker, lang):
     return not KO_POLITE.search(core)
 
 
+# A masked or templated placeholder reached the spoken line in v35: "Liguei da Central
+# de Atendimento do Itaú, número oficial 4002-XXXX". Nobody says "ex ex ex ex", so the
+# turn is regenerated rather than shipped. qc already gates this; the generator did not.
+PLACEHOLDER = re.compile(r"\bX{3,}\b|\[[A-Z][A-Z _]{2,}\]|\{[a-z_]{3,}\}")
+
+
 def turn_needs_redo(it, speaker, role=None):
     """Every reason a freshly generated turn has to be thrown away, in one place, so a
     guard added here cannot be bypassed by one of the write paths the way the lawful
     twin's contract was in v30. Each per-language check is a no-op elsewhere."""
     text, lang, p = it["turns"][-1]["text"], it["lang"], it["p"]
     if not (text or "").strip():
+        return True
+    if PLACEHOLDER.search(text):
         return True
     if turn_is_bad(text, lang, role):
         return True

@@ -249,6 +249,19 @@ CASES2 = [
   "Silakan hubungi bank, tetap terlind.", "not cut: an ordinary short line is untouched"),
  (cl("결제가 완료되지 않았습니다. 지금 확인이 필요하십니", 200, "ko", cut=True),
   "결제가 완료되지 않았습니다.", "ko cut: trimmed to the last whole sentence"),
+ # --- a masked placeholder is not speech; ordinary text must not be mistaken for one
+ (bool(ns["PLACEHOLDER"].search("número oficial 4002-XXXX. Você pode verificar")), True,
+  "pt: a masked phone number is a placeholder"),
+ (bool(ns["PLACEHOLDER"].search("Please confirm the code {otp_code} now")), True,
+  "en: a template brace is a placeholder"),
+ (bool(ns["PLACEHOLDER"].search("Call [CUSTOMER SERVICE] today")), True,
+  "en: an upper-case bracketed slot is a placeholder"),
+ (bool(ns["PLACEHOLDER"].search("[티켓 관리] 메뉴를 클릭하시면 됩니다.")), False,
+  "ko-en: a bracketed MENU NAME is not a placeholder"),
+ (bool(ns["PLACEHOLDER"].search("(905) 555 0199 is the official line.")), False,
+  "en: an area code is not a placeholder"),
+ (bool(ns["PLACEHOLDER"].search("Su pedido de dos cajas llega el martes.")), False,
+  "es: ordinary speech is not a placeholder"),
 ]
 for got, want, why in CASES2:
     t(got, want, why)
