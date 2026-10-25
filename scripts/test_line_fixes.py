@@ -262,6 +262,18 @@ CASES2 = [
   "en: an area code is not a placeholder"),
  (bool(ns["PLACEHOLDER"].search("Su pedido de dos cajas llega el martes.")), False,
   "es: ordinary speech is not a placeholder"),
+ # --- a CUT fragment with no sentence boundary is bounded; a long COMPLETE sentence is not
+ (ns["salvage_fragment"]("Anh Nam ơi, hiện có thông tin anh đăng ký vé cho sự kiện bị trùng "
+                         "với một tài khoản khác, nên chúng tôi cần xác minh ngay để tránh "
+                         "việc vé của anh bị hủy bỏ hoàn toàn", 86),
+  "Anh Nam ơi, hiện có thông tin anh đăng ký vé cho sự kiện bị trùng với một tài khoản",
+  "vi: a cut run-on is bounded at a clause break inside the cap"),
+ (ns["salvage_fragment"]("Tôi gọi về giao dịch đáng ngờ trên tài khoản của anh.", 86),
+  "Tôi gọi về giao dịch đáng ngờ trên tài khoản của anh.",
+  "vi: a line already inside the cap is untouched"),
+ (ns["salvage_fragment"]("请您立即打开手机银行应用，进入转账页面，输入对方账号，然后确认金额无误后提交这笔交易", 36),
+  "请您立即打开手机银行应用，进入转账页面，输入对方账号",
+  "zh: bounded at the LAST ideographic comma inside the cap"),
 ]
 for got, want, why in CASES2:
     t(got, want, why)

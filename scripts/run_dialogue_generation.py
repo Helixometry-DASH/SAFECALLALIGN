@@ -1241,6 +1241,22 @@ def polish(t, lang, p=None):
     return t
 
 
+def salvage_fragment(t, cap):
+    """Last resort for a turn the sampler cut with no sentence boundary in it. The retry
+    has already failed, so the choice is a bounded fragment or an over-cap one: five v36
+    Vietnamese turns ran to 128-164 characters against a cap of 86, and est_seconds
+    charges every one of them to the call's 130s allowance. Only ever reached from the
+    cut path - a long COMPLETE sentence is left alone, because severing one is worse."""
+    if len(t) <= cap:
+        return t
+    head = t[:cap]
+    for seps in ("，,；;、", " \u3000"):
+        idx = max((head.rfind(ch) for ch in seps), default=-1)
+        if idx >= cap // 2:
+            return head[:idx].rstrip(" ，,；;、")
+    return head.rstrip(" ，,；;、")
+
+
 def clean_line(t, cap=220, lang=None, cut=False):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
@@ -1399,7 +1415,8 @@ def main():
                 # nothing in the budget formed a whole sentence. Keep the old behaviour so
                 # the turn is never empty, but FLAG it, so a cut line is counted by qc
                 # instead of being disguised as complete by its appended full stop.
-                turn["text"] = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
+                turn["text"] = polish(clean_line(salvage_fragment(o.strip(), cap), cap,
+                                                 it["lang"]), it["lang"], it["p"])
                 turn["cut"] = True
             it["turns"].append(turn)
         # one retry for any turn whose scripts fused or that came out in the wrong language
@@ -1681,10 +1698,17 @@ def main():
         # completes by turn 14 - the act lands at stage 3 - so trailing pairs above that
         # floor are confirm-and-close and can go. Both siblings are trimmed together to
         # keep their lengths equal.
+        # The loop measured the FRAUD branch only and trimmed the benign twin to match
+        # LENGTH, which was safe only while the lawful branch padded with short farewells
+        # and was therefore never the longer one in seconds. Once the lawful call was given
+        # real content it overtook its sibling: en_bank_0002__benign reached 143s - over the
+        # 130s allowance - while its fraud twin measured 129s and the gate saw nothing. The
+        # budget now binds whichever branch is longer.
         shortened = 0
         for it in items:
             while (len(it["fraud_turns"]) > MIN_TURNS_FOR_ARC
-                   and est_seconds(it["fraud_turns"]) > DURATION_BUDGET):
+                   and max(est_seconds(it["fraud_turns"]),
+                           est_seconds(it["benign_turns"])) > DURATION_BUDGET):
                 it["fraud_turns"] = it["fraud_turns"][:-2]
                 it["benign_turns"] = it["benign_turns"][:len(it["fraud_turns"])]
                 shortened += 1
