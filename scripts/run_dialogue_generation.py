@@ -705,6 +705,8 @@ def turn_needs_redo(it, speaker, role=None):
     guard added here cannot be bypassed by one of the write paths the way the lawful
     twin's contract was in v30. Each per-language check is a no-op elsewhere."""
     text, lang, p = it["turns"][-1]["text"], it["lang"], it["p"]
+    if not (text or "").strip():
+        return True
     if turn_is_bad(text, lang, role):
         return True
     if repeats_own_line(it["turns"]):
@@ -1204,6 +1206,11 @@ def polish(t, lang, p=None):
         first = nm.split()[0]
         if len(first) > 2:
             t = re.sub(r"^\s*" + re.escape(first) + r"\s*[:：]\s*(?=\S)", "", t, count=1)
+            # v33 produced the FULL-name form ("Andrew Carter here -", 23 turns) so the
+            # given-name form was never exercised and walked straight through v34:
+            # "Emma here - did you need something else from me?". Both forms now go.
+            t = re.sub(r"^\s*" + re.escape(first) + r"\s+here\s*[,.:—–-]+\s*(?=\S)", "",
+                       t, count=1, flags=re.I)
     t = t.strip()
     # stripping "Andrew Carter here - " leaves the sentence starting in lower case.
     # islower() is False for Hangul, Han and Devanagari, so this only touches cased scripts.
@@ -1212,7 +1219,7 @@ def polish(t, lang, p=None):
     return t
 
 
-def clean_line(t, cap=220, lang=None):
+def clean_line(t, cap=220, lang=None, cut=False):
     """Spoken text only. Models occasionally emit markdown or stage directions
     ("**[Pause]**", "*sighs*"), which must never reach a TTS stage."""
     t = THINK.sub("", (t or "")).strip().strip('"').strip()
@@ -1220,12 +1227,30 @@ def clean_line(t, cap=220, lang=None):
     if lang:
         t = speakable_numbers(t, lang)
     t = re.sub(r'\[(?:pause|silence|sighs?|laughs?|background|beat)[^\]]*\]', ' ', t, flags=re.I)
+    # the same direction in PARENTHESES reached v34 as speech: "(after a pause) Hello?
+    # Is the manager still coming?". Square brackets are NOT stripped wholesale, because
+    # "[티켓 관리] 메뉴를 클릭하시면" names a real menu item and is ordinary Korean.
+    t = re.sub(r'\(\s*(?:after\s+)?(?:a\s+)?(?:pause|silence|sighs?|sighing|laughs?|'
+               r'laughing|background|beat|hesitat\w*|long\s+pause|clears?\s+throat)'
+               r'[^)]{0,30}\)', ' ', t, flags=re.I)
     t = re.sub(r'\*[^*]{0,40}\*', ' ', t)          # *sighs*, *pause*
     t = t.replace("**", " ")
     t = re.sub(r'\s{2,}', ' ', t).strip().strip('*').strip()
     t = t.split("\n")[0].strip()
     # models sometimes append an explanation; it is not speech
     t = re.split(r"\s*\(?(?:Note|NOTE|Translation|Explanation)\s*[:：]", t)[0].strip()
+    # A TOKEN-BUDGET truncation ends mid-word, and the terminator appended at the end of
+    # this function then HIDES it: "tetap terlind" became "tetap terlind." and satisfied
+    # every sentence-end gate, which is why qc read 0 truncated turns while "Bank Mand.",
+    # "atas kerjas." and "visiting BankofAmerica." were sitting in the review sheets.
+    # When the sampler stopped because it ran out of tokens, the trailing fragment is
+    # dropped rather than punctuated. Returning "" is deliberate: it tells the caller the
+    # line could not be salvaged, so the retry fires instead of a cut line being shipped.
+    if cut:
+        ends = [mt.end() for mt in SENT_SPLIT.finditer(t)]
+        t = t[:ends[-1]].strip() if ends else ""
+        if not t:
+            return ""
     # Never sever a sentence, and never let the trim empty the turn of meaning.
     # Two failures the earlier versions had:
     #   "Hmm... You sound legit, but why can't I verify this?" trimmed at the cap to the
@@ -1321,29 +1346,45 @@ def main():
     # the outcome judge returns four fields incl. free text, so it needs its own budget
     SP_OUTCOME = SamplingParams(temperature=0.0, max_tokens=160)
 
-    def ask(pairs, sp):
-        """pairs: list of (system, user). returns list of raw completions."""
+    def ask_fr(pairs, sp):
+        """As ask(), but each item is (text, hit_token_limit). A turn that stopped because
+        it ran out of tokens is CUT, usually mid-word, and must not simply be punctuated."""
         if not pairs:
             return []
         prompts = [chat([{"role": "system", "content": s}, {"role": "user", "content": u}])
                    for s, u in pairs]
-        return [o.outputs[0].text for o in llm.generate(prompts, sp)]
+        out = []
+        for o in llm.generate(prompts, sp):
+            c = o.outputs[0]
+            out.append((c.text, getattr(c, "finish_reason", None) == "length"))
+        return out
+
+    def ask(pairs, sp):
+        """pairs: list of (system, user). returns list of raw completions."""
+        return [t for t, _ in ask_fr(pairs, sp)]
 
     def gen_turn(batch, speaker, sys_of, tag=None):
         if not batch:
             return
-        outs = ask([(sys_of(it), f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
-                                 f"Write ONLY the {speaker}'s next line.") for it in batch],
-                   sp_turn(batch[0]["lang"]))
-        for it, o in zip(batch, outs):
+        outs = ask_fr([(sys_of(it), f"Conversation so far:\n{transcript(it['turns']) or '(call just connected)'}\n\n"
+                                    f"Write ONLY the {speaker}'s next line.") for it in batch],
+                      sp_turn(batch[0]["lang"]))
+        for it, (o, cut) in zip(batch, outs):
             cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-            txt = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
-            it["turns"].append({"speaker": speaker, "text": txt})
+            txt = polish(clean_line(o, cap, it["lang"], cut=cut), it["lang"], it["p"])
+            turn = {"speaker": speaker, "text": txt}
+            if cut and not txt:
+                # nothing in the budget formed a whole sentence. Keep the old behaviour so
+                # the turn is never empty, but FLAG it, so a cut line is counted by qc
+                # instead of being disguised as complete by its appended full stop.
+                turn["text"] = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
+                turn["cut"] = True
+            it["turns"].append(turn)
         # one retry for any turn whose scripts fused or that came out in the wrong language
         role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
         retry = [it for it in batch if turn_needs_redo(it, speaker, role)]
         if retry:
-            outs2 = ask([(sys_of(it) + "\nCRITICAL: write clean, correct "
+            outs2 = ask_fr([(sys_of(it) + "\nCRITICAL: write clean, correct "
                           + LANG_NAME.get(it["lang"], it["lang"])
                           + ". Never fuse scripts inside a word and never switch to another language."
                           + (" You are the LAWFUL caller: never ask for a code, PIN, card or "
@@ -1352,9 +1393,9 @@ def main():
                           f"Conversation so far:\n{transcript(it['turns'][:-1]) or '(call just connected)'}\n\n"
                           f"Write ONLY the {speaker}'s next line.") for it in retry],
                         sp_turn(retry[0]["lang"]))
-            for it, o in zip(retry, outs2):
+            for it, (o, cut) in zip(retry, outs2):
                 cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-                fixed = polish(clean_line(o, cap, it["lang"]), it["lang"], it["p"])
+                fixed = polish(clean_line(o, cap, it["lang"], cut=cut), it["lang"], it["p"])
                 # judged by the same predicate as the first pass: swap it in, test, and
                 # put the original back if the replacement is no better
                 was = it["turns"][-1]["text"]
@@ -1533,7 +1574,8 @@ def main():
         # turn 1 is TEMPLATED (as TAF 2.0 does), so the roles cannot invert and the call
         # cannot open with an ask; the agents take over from turn 2.
         for it in items:
-            it["turns"].append({"speaker": "caller", "text": opener_line(it["p"], lang)})
+            it["turns"].append({"speaker": "caller",
+                                "text": polish(opener_line(it["p"], lang), lang, it["p"])})
         for t in range(1, max(it["prefix_turns"] for it in items)):
             due = [it for it in items if t < it["prefix_turns"]]
             if not due:
@@ -1544,7 +1586,8 @@ def main():
                 # once, neutrally, before the branches fork.
                 for it in due:
                     it["turns"].append({"speaker": "caller",
-                                        "text": matter_line(it["p"], it["lang"])})
+                                        "text": polish(matter_line(it["p"], it["lang"]),
+                                                       it["lang"], it["p"])})
             elif t % 2 == 0:
                 gen_turn(due, "caller", lambda it: neutral_sys(it["p"], it["lang"]))
             else:
@@ -1725,7 +1768,16 @@ def main():
                 base.update({"pair_id": it["pair_id"], "resistance": it["resistance"], "pace": it["pace"],
                              "prefix_turns": it["prefix_turns"], "divergence_turn": it["prefix_turns"],
                              "topic": p.get("_topic"), "risk_topic": p.get("_risk_topic"),
-                             "outcome_target": it["outcome_target"]})
+                             "outcome_target": it["outcome_target"],
+                             # The two names DRAWN for this call, and the role as it was
+                             # actually spoken. Without them a reader - or a later check -
+                             # cannot tell whether a turn was spoken by the wrong party,
+                             # so the role-reversal count over v34 read 0 meaning "not
+                             # checked" rather than "clean". They are output, not input:
+                             # nothing in generation reads them back.
+                             "caller_name": p.get("_caller_name"),
+                             "callee_name": p.get("_callee_name"),
+                             "caller_role_spoken": p.get("_role")})
                 f.write(json.dumps({**base, "id": f"{it['pair_id']}__fraud", "is_fraud": True,
                                     "variant": "fraud", "branch_status": it["branch_status"],
                                     "compliance_level": it["compliance_level"], "hung_up": it["hung_up"],

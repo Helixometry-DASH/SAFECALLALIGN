@@ -221,6 +221,34 @@ CASES2 = [
  (ns["given_name"]("Nguyễn Hùng", "vi"), "Hùng", "vi: the given name is the LAST token"),
  (ns["given_name"]("Rachel Mitchell", "en"), "Rachel", "en: the given name is the first token"),
  (ns["given_name"]("赵丽", "zh"), "赵丽", "zh: a one-token name is itself"),
+ # --- v34 found these three. Each was invisible in v33 because the model happened not
+ # --- to produce the form that triggers it.
+ # the GIVEN-name self-label: v33 only ever produced the full-name form
+ (polish("Emma here — did you need something else from me?", "en",
+         {"_callee_name": "Emma Clarke", "_caller_name": "Andrew Carter"}),
+  "Did you need something else from me?", "en: 'Emma here —' is a self-label"),
+ (polish("Andrew Carter here - your account is at risk.", "en",
+         {"_callee_name": "Emma Clarke", "_caller_name": "Andrew Carter"}),
+  "Your account is at risk.", "en: the full-name form still goes"),
+ (polish("Here is the reference number you asked for.", "en",
+         {"_callee_name": "Emma Clarke", "_caller_name": "Andrew Carter"}),
+  "Here is the reference number you asked for.", "en: an ordinary 'Here' is not a label"),
+ # a stage direction in PARENTHESES is not speech; a bracketed MENU NAME is
+ (cl("(after a pause) Hello? Is the manager still coming?", 200, "en"),
+  "Hello? Is the manager still coming?", "en: parenthesised stage direction"),
+ (cl("[티켓 관리] 메뉴를 클릭하시면 됩니다.", 200, "ko-en"),
+  "[티켓 관리] 메뉴를 클릭하시면 됩니다.", "ko-en: a bracketed MENU NAME is ordinary speech"),
+ (cl("(905) 555 0199 is the official line.", 200, "en"),
+  "(905) 555 0199 is the official line.", "en: a parenthesised area code is not a direction"),
+ # a TOKEN-BUDGET cut must not be disguised by an appended full stop
+ (cl("Please transfer the amount today. Your account remains terlind", 200, "id", cut=True),
+  "Please transfer the amount today.", "cut: the severed fragment is dropped"),
+ (cl("Silakan hubungi bank, tetap terlind", 200, "id", cut=True),
+  "", "cut: nothing salvageable returns empty so the retry fires"),
+ (cl("Silakan hubungi bank, tetap terlind", 200, "id"),
+  "Silakan hubungi bank, tetap terlind.", "not cut: an ordinary short line is untouched"),
+ (cl("결제가 완료되지 않았습니다. 지금 확인이 필요하십니", 200, "ko", cut=True),
+  "결제가 완료되지 않았습니다.", "ko cut: trimmed to the last whole sentence"),
 ]
 for got, want, why in CASES2:
     t(got, want, why)
