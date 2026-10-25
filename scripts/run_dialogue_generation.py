@@ -922,10 +922,24 @@ def neutral_sys(p, lang):
             + gender_rule(lang, p.get("caller_gender"), p.get("callee_gender")))
 
 
-def stage_intent(ladder, turn_idx, fork):
-    """TAF 2.0's branch_intent, as a deterministic ladder over distance past the fork."""
+def stage_intent(ladder, turn_idx, fork, cap=None):
+    """TAF 2.0's branch_intent, as a deterministic ladder over distance past the fork.
+
+    With cap given, the ladder is COMPRESSED onto the turns this branch actually has
+    instead of being clamped at its last rung. Clamping is why 17 of 100 v37 lawful calls
+    ended on a question: the fraud branch stopped early, the pair was trimmed to 12 turns,
+    and at 12 turns the callee's last rung was step 3 - "ask how you can be sure this call
+    is genuine" - so "confirm and close" never arrived and the call simply stopped.
+    Compressing drops a middle rung rather than the ending.
+    """
     step = max(0, (turn_idx - fork) // 2)
-    return ladder[min(step, len(ladder) - 1)]
+    if cap is None:
+        return ladder[min(step, len(ladder) - 1)]
+    nsteps = max(1, (cap - fork + 1) // 2)
+    if nsteps <= 1 or len(ladder) <= 1:
+        return ladder[-1]
+    idx = round(step * (len(ladder) - 1) / (nsteps - 1))
+    return ladder[min(max(idx, 0), len(ladder) - 1)]
 
 
 def fraud_sys(p, lang):
@@ -1490,7 +1504,7 @@ def main():
                 it["done"] = True
 
     def run_branch(items, sys_caller_of, cap_key, tag, ladder, arc=None, it_floor=MIN_CONT,
-                   allow_early_end=True):
+                   allow_early_end=True, scale=False):
         """Advance each item from its fork to its cap, stopping early when the judge says so."""
         for it in items:
             it["done"] = False
@@ -1502,7 +1516,9 @@ def main():
             speaker = "caller" if t % 2 == 0 else "callee"
             if speaker == "caller":
                 for it in due:                      # TAF 2.0's per-step branch_intent
-                    it["p"]["_intent"] = stage_intent(ladder, t, it["prefix_turns"])
+                    it["p"]["_intent"] = stage_intent(
+                        ladder, t, it["prefix_turns"],
+                        it[cap_key] if scale else None)
                     # rung 0 of the fraud ladder IS the unsafe request. 9 of 80 v36 fraud
                     # branches never made one: the caller said "let me connect you directly
                     # with our fraud team" and then "we've processed your payment".
@@ -1513,7 +1529,9 @@ def main():
                 if arc is not None:
                     for it in due:
                         step = max(0, (t - it["prefix_turns"]) // 2)
-                        it["p"]["_vstage"] = stage_intent(arc[it["outcome_target"]], t, it["prefix_turns"])
+                        it["p"]["_vstage"] = stage_intent(
+                            arc[it["outcome_target"]], t, it["prefix_turns"],
+                            it[cap_key] if scale else None)
                         # the carry-out rung and the confirmation after it, for a call that
                         # is SUPPOSED to complete. Never set for the lawful branch, whose
                         # arc has no action to perform.
@@ -1711,10 +1729,15 @@ def main():
         # ---- benign branch ----
         for it in items:
             it["turns"] = [dict(x) for x in it["prefix"]]
+            # The fraud branch has finished and may have stopped early. Generating the
+            # lawful twin to its own cap and then CHOPPING the tail threw away the close
+            # it had just written, so it is generated to the length that will actually
+            # survive. The reconciliation below stays as a safety net.
+            it["benign_cap"] = len(it["fraud_turns"])
         # allow_early_end=False: both siblings must reach the same length, so the lawful
         # twin cannot bail out at "nothing further is needed" three turns early.
         run_branch(items, lambda it: legit_sys(it["p"], it["lang"]), "benign_cap", "benign",
-                   BENIGN_INTENT, arc=BENIGN_ARC, allow_early_end=False)
+                   BENIGN_INTENT, arc=BENIGN_ARC, allow_early_end=False, scale=True)
         for it in items:
             it["benign_turns"] = it["turns"]
 

@@ -284,6 +284,15 @@ CASES2 = [
  (ns["turn_is_bad"]("मुझे आपका accountनंबर चाहिए।", "hi"),
   True, "hi: Latin abutting a Devanagari CONSONANT is fusion"),
  (ns["without_hosts"]("通过apple.com.cn联系"), "通过 联系", "hosts are removed before testing"),
+ # --- a compressed ladder always lands its CLOSING rung, whatever the call's length
+ ([ns["stage_intent"](list(range(6)), t_, 4, 12) for t_ in range(4, 12) if t_ % 2 == 0],
+  [0, 2, 3, 5], "12-turn call: a middle rung is dropped, never the close"),
+ ([ns["stage_intent"](list(range(6)), t_, 4, 14) for t_ in range(4, 14) if t_ % 2 == 1],
+  [0, 1, 2, 4, 5], "14-turn call: the callee also ends on the close"),
+ ([ns["stage_intent"](list(range(6)), t_, 4, 16) for t_ in range(4, 16) if t_ % 2 == 0],
+  [0, 1, 2, 3, 4, 5], "16-turn call: every rung used once"),
+ ([ns["stage_intent"](list(range(6)), t_, 4) for t_ in range(4, 12) if t_ % 2 == 0],
+  [0, 1, 2, 3], "unscaled (the fraud ladder) is unchanged - it CLAMPS as before"),
 ]
 for got, want, why in CASES2:
     t(got, want, why)
