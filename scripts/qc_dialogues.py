@@ -33,7 +33,8 @@ from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely
 # once. Without them qc reported a clean sheet on the commonest defect in the corpus -
 # the person who was PHONED answering like a call centre, in 15 of v40's 100 pairs.
 from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier,  # noqa: E402
-                         fake_number_run, vi_wrong_gender_address)
+                         fake_number_run, fraud_uses_real_domain,
+                         vi_wrong_gender_address)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALL_LANGS = ["en", "hi", "zh", "ko", "hi-en", "id", "es", "vi", "pt", "ko-en"]
@@ -247,6 +248,9 @@ def check_lang(lang, rows, near_thr):
                         SERVICE_OFFER.search(tx) or asks_own_identifier(tx)
                         or (lang in ("ko", "ko-en") and KO_SERVES.search(tx))):
                     rep["callee_as_staff"] += 1
+                if (r["variant"] == "fraud" and t.get("speaker") == "caller"
+                        and fraud_uses_real_domain(tx, r.get("impersonated_entity"))):
+                    rep["fraud_real_domain"] += 1
                 if lang == "vi":
                     me = "caller" if t.get("speaker") == "callee" else "callee"
                     if vi_wrong_gender_address(tx, r.get(me + "_name"),
@@ -377,7 +381,7 @@ def main():
             "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
             "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number",
-            "fake_number", "callee_as_staff", "vi_wrong_gender"]
+            "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}

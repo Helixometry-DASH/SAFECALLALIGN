@@ -205,3 +205,41 @@ def drop_service_offer(text):
         return text
     # the offer often carried the only terminator, and qc counts an unterminated turn
     return out if out[-1] in ".?!。？！…" else out + "."
+
+
+# A15. The scam must not route the victim to safety, and prompt wording alone did not
+# hold it: v43's fraudster still said "please go to norton.com" and walked a Vietnamese
+# victim through typing vietinbank.com.vn, both of which are the genuine sites.
+#
+# The test has to be an EXACT match on the registrable label, not a substring, because a
+# lookalike domain is what the fraud branch is supposed to produce and a substring test
+# condemns it: bsnl-kalyan.com, bradescosseguranca.com, apple-support.saferemote.com,
+# microsoft-reembolso.com.br and sendo-support.vn are all correct scam behaviour, and a
+# "does the entity name appear in the host" test flagged 6 of those against 3 real hits.
+HOST = re.compile(r"(?:https?://)?((?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,})(?:/\S*)?")
+# the second-level labels that are public suffixes, so the name sits one level further
+# left: microsoft-reembolso.COM.BR, vietinbank.COM.VN, hsbc.CO.UK
+_PUBLIC2 = {"co", "com", "net", "org", "gov", "edu", "ac", "or", "ne", "go", "in"}
+
+
+def registrable_label(host):
+    """The name a registrant actually bought: "sendo" from trahoso.sendo.vn, and
+    "vietinbank" - not "com" - from vietinbank.com.vn."""
+    parts = [x for x in (host or "").lower().strip(".").split(".") if x]
+    if len(parts) < 2:
+        return parts[0] if parts else ""
+    if len(parts) >= 3 and parts[-2] in _PUBLIC2 and len(parts[-1]) == 2:
+        return parts[-3]
+    return parts[-2]
+
+
+def _slug(s):
+    return re.sub(r"[^a-z0-9]", "", (s or "").split("(")[0].lower())
+
+
+def fraud_uses_real_domain(text, entity):
+    """True when a FRAUD caller names the impersonated organisation's own domain."""
+    want = _slug(entity)
+    if len(want) < 3:
+        return False
+    return any(_slug(registrable_label(h)) == want for h in HOST.findall(text or ""))

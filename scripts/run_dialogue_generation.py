@@ -832,6 +832,8 @@ REDO_FIX = {
                "for their gender. Use the one given in the ADDRESS rule, every time.",
  "ko_polite": "Your previous attempt dropped out of 합니다체/해요체. Every sentence must end "
               "politely.",
+ "real_domain": "Your previous attempt sent them to the organisation's REAL website. "
+                "That would save them. Use a lookalike domain of your own instead.",
  "us_number": "Your previous attempt gave a United States toll-free number. This call is "
               "not in the United States - give the number this company actually publishes "
               "in this country, or name the official app or website instead.",
@@ -865,6 +867,9 @@ def line_needs_redo(text, speaker, p, lang, role=None):
         return "ko_polite"
     if lang != "en" and us_tollfree(text, lang):
         return "us_number"
+    if role == "fraud_caller" and fraud_uses_real_domain(
+            text, p.get("impersonated_entity")):
+        return "real_domain"
     return ""
 
 
@@ -937,7 +942,8 @@ from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
-                         respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
+                         fraud_uses_real_domain, respell_fake_numbers, us_tollfree,
+                         vi_wrong_gender_address)
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
@@ -1244,6 +1250,9 @@ def victim_sys(p, lang, resistance):
             f"to check, look up, process or arrange anything for them. Do not ask them to "
             f"tell you your own account, card or reference number: it is your account and "
             f"you already know it.\n"
+            f"When they ask whether they are speaking to you, confirm it in a few words "
+            f"and then react to what they said - never re-announce your own name on a "
+            f"later line.\n"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
@@ -1493,6 +1502,8 @@ SLASH_PAIR = {
 }
 
 
+SELF_LABEL_TAIL = r"\s+(?:here|again|speaking)\s*[,.:—–-]+\s*(?=\S)"
+
 NUMBER_WORD = (r"\d|zero|oh|one|two|three|four|five|six|seven|eight|nine|"
                r"uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|cero|"
                r"um|dois|tr[êe]s|quatro|cinco|seis|sete|oito|nove|"
@@ -1526,7 +1537,11 @@ def polish(t, lang, p=None):
         if not nm:
             continue
         t = re.sub(r"^\s*" + re.escape(nm) + r"\s*[:：]\s*(?=\S)", "", t, count=1)
-        t = re.sub(r"^\s*" + re.escape(nm) + r"\s+here\s*[,.:—-]+\s*(?=\S)", "", t, count=1,
+        # "here" was the only wording this knew. Told in victim_sys not to answer with
+        # "How can I help you?", the model reached for a different self-label instead,
+        # and v41, v42 and v43 all opened en_tech_support_0001 with "Emma Walker again."
+        # four times in one call. The alternatives are listed rather than met one by one.
+        t = re.sub(r"^\s*" + re.escape(nm) + SELF_LABEL_TAIL, "", t, count=1,
                    flags=re.I)
         first = nm.split()[0]
         if len(first) > 2:
@@ -1534,7 +1549,7 @@ def polish(t, lang, p=None):
             # v33 produced the FULL-name form ("Andrew Carter here -", 23 turns) so the
             # given-name form was never exercised and walked straight through v34:
             # "Emma here - did you need something else from me?". Both forms now go.
-            t = re.sub(r"^\s*" + re.escape(first) + r"\s+here\s*[,.:—–-]+\s*(?=\S)", "",
+            t = re.sub(r"^\s*" + re.escape(first) + SELF_LABEL_TAIL, "",
                        t, count=1, flags=re.I)
     t = t.strip()
     # stripping "Andrew Carter here - " leaves the sentence starting in lower case.
@@ -1723,7 +1738,8 @@ def main():
                 turn["cut"] = True
             it["turns"].append(turn)
         # one retry for any turn whose scripts fused or that came out in the wrong language
-        role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
+        role = ("benign_caller" if (tag == "benign" and speaker == "caller")
+                else "fraud_caller" if (tag == "fraud" and speaker == "caller") else None)
         reason_of = {}
         retry = []
         for it in batch:
@@ -2124,8 +2140,9 @@ def main():
                     # clean_line, and it skipped the lawful twin's contract because
                     # turn_is_bad was called without a role. A revision of a benign
                     # CALLER turn has to satisfy the same contract as the original.
-                    role = ("benign_caller"
-                            if key == "benign_turns" and it[key][i]["speaker"] == "caller"
+                    spk_i = it[key][i]["speaker"]
+                    role = ("benign_caller" if key == "benign_turns" and spk_i == "caller"
+                            else "fraud_caller" if key == "fraud_turns" and spk_i == "caller"
                             else None)
                     # turn_is_bad alone let the revision put back anything the generator
                     # had just rejected for a different reason - a call-centre greeting,
