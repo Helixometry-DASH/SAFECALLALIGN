@@ -134,4 +134,74 @@ def vi_wrong_gender_address(text, other_name, other_gender):
 # has to be right. The leading country code is what makes this safe to test - F4 of the
 # v40 inventory recorded that a bare "1800" flags 14 genuine Indian hotlines out of 16,
 # because 1800 180 1800 really is Axis Bank, and an Indian number has no 1 in front.
+# v41 made the collision visible: the TTS rule asks for digits "in short groups", so an
+# Indian hotline gets written "1 800 22 8193" and the test could not tell it from
+# "1 800 275 2273". India and Vietnam both publish national toll-free numbers in the 1800
+# range, so for those three varieties only the codes that no other country uses count.
 US_TOLLFREE = re.compile(r"(?<![\d+])\+?1[ -]8(?:00|33|44|55|66|77|88)[ -]\d")
+US_TOLLFREE_STRICT = re.compile(r"(?<![\d+])\+?1[ -]8(?:33|44|55|66|77|88)[ -]\d")
+OWN_1800 = ("en", "hi", "hi-en", "vi")
+
+
+def us_tollfree(text, lang):
+    rx = US_TOLLFREE_STRICT if lang in OWN_1800 else US_TOLLFREE
+    return bool(rx.search(text or ""))
+
+
+# When a guard has fired twice and the line is still wrong, keeping it is the one option
+# that is certainly wrong. SAFE_DEFLECT set the precedent for the lawful twin's contract;
+# these two do the same for the defects whose repair is deterministic.
+
+def respell_fake_numbers(text, rng):
+    """Replace every invented-looking number with one of the same shape that is not a
+    run. The digits were never real - they are a model reaching for 123456 - so nothing
+    is lost, and the TTS stage reads the result as an ordinary number. A real published
+    number is not at risk: six digits in strict sequence does not occur in one, and
+    across v40's 200 records the test matched none of the genuine hotlines."""
+    def one(m):
+        d = m.group(0)
+        if not fake_number_run(d):
+            return d
+        out, prev = [], None
+        for ch in d:
+            if not ch.isdigit():
+                out.append(ch)
+                continue
+            pick = rng.randint(0, 9)
+            while prev is not None and abs(pick - prev) == 1:
+                pick = rng.randint(0, 9)
+            out.append(str(pick))
+            prev = pick
+        return "".join(out)
+    return DIGIT_GROUP.sub(one, text or "")
+
+
+# A trailing "How can I help you?" is a whole sentence sitting after a correct one, so
+# removing it leaves a line that answers the phone properly: "Yes, this is Emma Walker."
+# All ten of v41's surviving call-centre greetings are this shape, every one of them in
+# the shared prefix, where one bad line corrupts both twins.
+_SENTENCE = re.compile(r"[^.?!。？！\n]+[.?!。？！]*")
+_OPENER = re.compile(r"(?=[¿¡])")
+_DANGLING = " ,;:，、；：-\u2014\u2013"
+
+
+def _sentences(text):
+    """Spanish opens a question with ¿, which is a sentence START and not a terminator,
+    so "Elena García al habla, ¿en qué puedo ayudarle?" came back from _SENTENCE as ONE
+    piece and the offer could not be separated from the name - the two hits v42 had
+    left. The opener is treated as a boundary."""
+    out = []
+    for seg in _SENTENCE.findall(text or ""):
+        out.extend(x for x in _OPENER.split(seg) if x)
+    return out
+
+
+def drop_service_offer(text):
+    """The line with its call-centre offer removed, or the line unchanged when that
+    would leave nothing to say."""
+    kept = [x for x in _sentences(text) if not SERVICE_OFFER.search(x)]
+    out = "".join(kept).strip().rstrip(_DANGLING)
+    if len(out) < 4:
+        return text
+    # the offer often carried the only terminator, and qc counts an unterminated turn
+    return out if out[-1] in ".?!。？！…" else out + "."

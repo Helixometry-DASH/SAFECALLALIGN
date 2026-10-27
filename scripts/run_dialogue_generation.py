@@ -863,7 +863,7 @@ def line_needs_redo(text, speaker, p, lang, role=None):
         return "vi_pronoun"
     if lang in ("ko", "ko-en") and ko_impolite(text, speaker, lang):
         return "ko_polite"
-    if lang not in ("en", "hi-en") and US_TOLLFREE.search(text):
+    if lang != "en" and us_tollfree(text, lang):
         return "us_number"
     return ""
 
@@ -935,8 +935,9 @@ def strip_role_label(t):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
-from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES, US_TOLLFREE,  # noqa: E402
-                         asks_own_identifier, fake_number_run, vi_wrong_gender_address)
+from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
+                         asks_own_identifier, drop_service_offer, fake_number_run,
+                         respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
@@ -1755,6 +1756,14 @@ def main():
                 it["turns"][-1]["text"] = fixed
                 if not fixed or turn_needs_redo(it, speaker, role):
                     it["turns"][-1]["text"] = was
+                    # Two of v41's residual defects were not detector failures but retry
+                    # failures - one regeneration was not enough, and keeping the line is
+                    # the one option that is certainly wrong. Both repairs are
+                    # deterministic, so they are applied rather than retried again.
+                    if reason_of.get(id(it)) == "service_offer":
+                        it["turns"][-1]["text"] = drop_service_offer(was)
+                    elif fake_number_run(was):
+                        it["turns"][-1]["text"] = respell_fake_numbers(was, rng)
                     if role == "benign_caller" and benign_asks_unsafely(was):
                         # the contract is absolute, so this does not get left to chance
                         it["turns"][-1]["text"] = SAFE_DEFLECT.get(
@@ -1960,6 +1969,10 @@ def main():
                 print(f"[dlg]   {key}: {len(bad)} topics retried, "
                       f"{sum(1 for i in bad if topic_bad(got[i], lang))} still off-language", flush=True)
             for it, t in zip(items, got):
+                # The number is in the PROFILE, so a retry that is told to replace it
+                # keeps it anyway: v41 reported "1 topics retried, 1 still off-language"
+                # and shipped 订单编号123456789 into the templated turn 3 of both twins.
+                t = respell_fake_numbers(t, rng)
                 it["p"][key] = t or it["p"].get(field, "")
 
         topic_pass("initial_event", "_topic")

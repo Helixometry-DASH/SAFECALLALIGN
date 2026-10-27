@@ -347,6 +347,8 @@ fnr, lnr, ron = rgd.fake_number_run, ns["line_needs_redo"], ns["repeats_own_line
 rnum, vwg = ns["repeats_number"], rgd.vi_wrong_gender_address
 _P = {"_caller_name": "Trần Hùng", "_callee_name": "Hoàng Ngọc",
       "caller_gender": "male", "callee_gender": "female"}
+import random
+_rng = random.Random(0)
 
 def turns(*pairs):
     return [{"speaker": sp, "text": tx} for sp, tx in pairs]
@@ -432,6 +434,25 @@ CASES4 = [
   "E6 hi: 1800 180 1800 is Axis Bank's real Indian number"),
  (lnr("Axis Bank customer care 1800 180 1800 par call karein.", "caller", _P, "hi-en"), "",
   "E6 hi-en: the Indian form has no country code in front"),
+ (lnr("ICICI बैंक के ग्राहक सेवा नंबर 1 800 22 8193 पर संपर्क करें।", "caller", _P, "hi"), "",
+  "E6 hi: the TTS rule splits 1800, so India's own range must not be flagged"),
+ (lnr("Vui lòng gọi 1 800 1234 của Vietcombank.", "caller", _P, "vi"), "",
+  "E6 vi: Vietnam publishes its own 1800 numbers"),
+ # the deterministic last resort, for when one retry was not enough
+ (bool(fnr(rgd.respell_fake_numbers("订单编号123456789的支付问题。", _rng))), False,
+  "last resort: an invented number is respelled rather than shipped"),
+ (rgd.respell_fake_numbers("customer care 1800 1800 1234 par call karein", _rng),
+  "customer care 1800 1800 1234 par call karein",
+  "last resort: a real hotline is not touched"),
+ (rgd.drop_service_offer("Yes, this is Emma Walker. How can I help you, Hannah?"),
+  "Yes, this is Emma Walker.", "last resort: the offer is a whole sentence, so it goes"),
+ (rgd.drop_service_offer("네, 저는 정우진입니다. How can I help you today?"),
+  "네, 저는 정우진입니다.", "last resort: ko-en, where the offer came out in English"),
+ (rgd.drop_service_offer("Elena García al habla, ¿en qué puedo ayudarle?"),
+  "Elena García al habla.",
+  "last resort: ¿ opens a sentence, so the offer separates from the name"),
+ (rgd.drop_service_offer("How can I help you?"), "How can I help you?",
+  "last resort: removing it all would leave nothing, so the line stands"),
  # E8  the word "space" read out inside a number
  (polish("reference number six eight space one seven four", "en"),
   "Reference number six eight one seven four", "E8: the separator is not spoken"),
