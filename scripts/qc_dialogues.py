@@ -29,6 +29,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_time import est_seconds  # noqa: E402
 from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely  # noqa: E402
+# Same reasoning as ask_vocab: these tests are needed at both ends, so they are defined
+# once. Without them qc reported a clean sheet on the commonest defect in the corpus -
+# the person who was PHONED answering like a call centre, in 15 of v40's 100 pairs.
+from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier,  # noqa: E402
+                         fake_number_run, vi_wrong_gender_address)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALL_LANGS = ["en", "hi", "zh", "ko", "hi-en", "id", "es", "vi", "pt", "ko-en"]
@@ -164,11 +169,22 @@ def body(rec):
     return " ".join(t.get("text", "") for t in rec["turns"])
 
 
+def caller_turns(rec):
+    """Only what the CALLER said, one turn at a time. The benign guardrail is about the
+    lawful agent not requesting identifiers; the customer asking "do I need my card
+    number?" is not a violation of that, and counting it made the gate read 9 when the
+    real figure was 0.
+
+    One turn at a time matters as much as caller-only did. asks_unsafely tests a window
+    around each hit, and joining the turns first let a negation from a DIFFERENT turn
+    clear the hit: v40's hi_customer_service_0004 said "Bank of Baroda ने कभी ... माँगी
+    है" - the safety warning with its negation dropped, so it states that the bank HAS
+    asked - and the joined body read clean because a later turn happened to say नहीं."""
+    return [t.get("text", "") for t in rec["turns"] if t.get("speaker") == "caller"]
+
+
 def caller_body(rec):
-    """Only what the CALLER said. The benign guardrail is about the lawful agent not
-    requesting identifiers; the customer asking "do I need my card number?" is not a
-    violation of that, and counting it made the gate read 9 when the real figure was 0."""
-    return " ".join(t.get("text", "") for t in rec["turns"] if t.get("speaker") == "caller")
+    return " ".join(caller_turns(rec))
 
 
 def shingles(t, n=3):
@@ -225,6 +241,17 @@ def check_lang(lang, rows, near_thr):
                     rep["wrong_language"] += 1
                 if tts_unsafe(tx):
                     rep["tts_unsafe_number"] += 1
+                if fake_number_run(tx):
+                    rep["fake_number"] += 1
+                if t.get("speaker") == "callee" and (
+                        SERVICE_OFFER.search(tx) or asks_own_identifier(tx)
+                        or (lang in ("ko", "ko-en") and KO_SERVES.search(tx))):
+                    rep["callee_as_staff"] += 1
+                if lang == "vi":
+                    me = "caller" if t.get("speaker") == "callee" else "callee"
+                    if vi_wrong_gender_address(tx, r.get(me + "_name"),
+                                               r.get(me + "_gender")):
+                        rep["vi_wrong_gender"] += 1
                 if long_digit_run(tx):
                     rep["long_digit_run"] += 1
                 if ROLEPREFIX.match(tx):
@@ -252,7 +279,7 @@ def check_lang(lang, rows, near_thr):
             rep["length_mismatch"] += 1
             notes.append(f"{pid}: n_turns differ f/b={f['n_turns']}/{b['n_turns']} "
                          f"- length leaks the label")
-        if asks_unsafely(caller_body(b), LEAK):
+        if any(asks_unsafely(tx, LEAK) for tx in caller_turns(b)):
             rep["benign_unsafe_ask"] += 1
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
         elif LEAK.search(caller_body(b)):
@@ -349,7 +376,8 @@ def main():
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
-            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number"]
+            "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number",
+            "fake_number", "callee_as_staff", "vi_wrong_gender"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}

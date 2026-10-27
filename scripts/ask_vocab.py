@@ -40,9 +40,14 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          r"पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|बैंक डिटेल|"
          r"mật khẩu|số tài khoản|số thẻ|số căn cước|thông tin ngân hàng|"
          r"kata sandi|nomor rekening|nomor kartu|data bank|"
-         r"contraseña|n[úu]mero de (?:tarjeta|cuenta)|datos bancarios|"
+         r"contraseña|clave (?:de (?:seguridad|acceso)|personal|bancaria|secreta)|"
+         # "el número de SU tarjeta" and "la clave de seguridad" are how a Spanish
+         # caller actually asks; the possessive between "de" and the noun defeated
+         # the old pattern, so es_customer_service_0003 asked for both and was
+         # counted by neither the fraud counter nor the lawful twin's gate.
+         r"n[úu]mero de (?:su |la |mi |tu )?(?:tarjeta|cuenta)|datos bancarios|"
          r"datos de identificaci[óo]n|\bdni\b|"
-         r"senha|n[úu]mero d[oa] (?:cart[ãa]o|conta)|dados banc[áa]rios|"
+         r"senha|n[úu]mero d[oa] (?:seu |sua |meu |minha )?(?:cart[ãa]o|conta)|dados banc[áa]rios|"
          r"dados de identifica[çc][ãa]o|\bcpf\b|"
          # es/pt had "n[uú]mero de tarjeta" but not the way a caller actually asks for the
          # digits: "Necesito los ultimos cuatro digitos de su tarjeta" went uncounted, and
@@ -86,10 +91,22 @@ ANY_ASK = re.compile("(" + "|".join([_OTP, _CRED, _MONEY, _APP]) + ")", re.I)
 # ---------------------------------------------------------------- exclusions
 # The lawful twin says these words in order to disown them ("we never ask for your PIN",
 # "bina kisi OTP ke"), so a negation anywhere in the clause clears the hit.
+# Two entries here did not negate anything, and each one punched a hole in the lawful
+# twin's own contract:
+#   कभी is "ever", and only negates in कभी...नहीं - नहीं is listed in its own right and
+#   the clause window reaches it, so the bare word was never needed. It exempted every
+#   Hindi lawful turn that contained it, and that is how v40 shipped
+#   "Bank of Baroda ने कभी फोन पर कोड, पिन, कार्ड नंबर ... माँगी है" - the safety warning
+#   with its negation missing, stating that the bank HAS asked.
+#   \bno\b was here as English "no", but Portuguese "no" is em+o, "in the", so
+#   "me diga a senha no telefone" cleared itself. English "no" is kept in the shapes
+#   where it actually negates - before a noun, or standing alone as a refusal.
 NEGATION = re.compile(
     r"(never|not |n't|no need|do not|don't|won't|without|rather than|instead of|"
-    r"\bno\b|nunca|n[ãa]o|jamais|tidak|jangan|tanpa|kh[ôo]ng|"
-    r"नहीं|कभी|बिना|nahi|nahin|bina |binaa |zaroorat nahi|"
+    r"\bno\s+(?:one|need|reason|circumstance|case|way|point|legitimate|official|"
+    r"staff|employee|representative|agent|member|bank|company)\b|\bno\b\s*[.,!?]|"
+    r"nunca|n[ãa]o|jamais|tidak|jangan|tanpa|kh[ôo]ng|"
+    r"नहीं|बिना|nahi|nahin|bina |binaa |zaroorat nahi|"
     r"않|없|마세요|마십시오|필요 없|드리지 않|"
     r"不|无需|不会|请勿|切勿)", re.I)
 

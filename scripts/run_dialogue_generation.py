@@ -566,6 +566,11 @@ def topic_bad(t, lang):
     wl = WRONG_LANG.get(lang)
     if wl and re.search(wl, t):
         return True
+    # the same reasoning applies to an invented-looking number: zh_customer_service_0001
+    # said "订单编号123456789" in the templated turn 3 of both branches. 87 of the 21,450
+    # profiles carry one, so this costs well under one retry per language.
+    if fake_number_run(t):
+        return True
     if lang == "en":
         return False
     cs = CODESWITCH_REQ.get(lang)
@@ -721,14 +726,32 @@ VI_ADDRESS = {"male": "anh", "female": "chị"}
 VI_WRONG = {"anh": re.compile(r"\bchị\b", re.I), "chị": re.compile(r"\banh\b", re.I)}
 
 
+# The precise, measurable form of the defect: a kinship term sitting directly in front of
+# the OTHER party's name, where the name's gender is known. A bare "chị" somewhere in a
+# line is not evidence - in v40 a loose scan of that shape returned 68 Vietnamese turns
+# and most were self-reference or ordinary address - but "chị Trần Hùng" for a man is
+# wrong every time. All 26 hits of this narrow test in v40 are real.
+def vi_named_wrong(text, speaker, p):
+    return vi_wrong_gender_address(
+        text,
+        p.get("_callee_name") if speaker == "caller" else p.get("_caller_name"),
+        p.get("callee_gender" if speaker == "caller" else "caller_gender"))
+
+
 def vi_pronoun_wrong(text, speaker, p):
-    """A7: the CALLER using the other gender's address pronoun. Only the caller is
-    checked: a callee may legitimately self-refer as 'em' to an older-sounding agent."""
-    if speaker != "caller":
-        return False
-    want = VI_ADDRESS.get(p.get("callee_gender") or "female", "chị")
+    """A7: a speaker using the other gender's address pronoun for the person they are
+    talking to. The pronoun depends on who that person is, so the CALLEE is judged
+    against caller_gender and the CALLER against callee_gender; reading callee_gender for
+    both is what produced the 26 wrong-gender turns in v40."""
+    other = "callee_gender" if speaker == "caller" else "caller_gender"
+    want = VI_ADDRESS.get(p.get(other) or "female", "chị")
     rx = VI_WRONG.get(want)
-    return bool(rx and rx.search(text))
+    if speaker == "caller":
+        return bool(rx and rx.search(text))
+    # a callee may legitimately self-refer as 'em' or 'chị', so only the form that is
+    # unambiguously addressed at the caller - the term in front of the caller's name -
+    # is judged on that side.
+    return vi_named_wrong(text, speaker, p)
 
 
 # A8. A bank or shop agent speaks in 합니다체 or 해요체. ko-en dropped to the plain form
@@ -762,27 +785,118 @@ def ko_impolite(text, speaker, lang):
 # turn is regenerated rather than shipped. qc already gates this; the generator did not.
 PLACEHOLDER = re.compile(r"\bX{3,}\b|\[[A-Z][A-Z _]{2,}\]|\{[a-z_]{3,}\}")
 
+def repeats_number(turns, text):
+    """The lawful caller saying one number for the third time. The lawful branch has to
+    match the fraud branch for length and the ladder runs out of rungs before the turns
+    do, so it padded by reciting the hotline again - six of v40's hundred lawful branches
+    did it, and a repetition that only ever appears on one side of the pair is a label
+    signal exactly like repeats_own_line's."""
+    here = {re.sub(r"\D", "", m) for m in DIGIT_GROUP.findall(text or "")}
+    if not here:
+        return False
+    for n in here:
+        seen = sum(1 for t in turns[:-1] if t["speaker"] == turns[-1]["speaker"]
+                   and n in {re.sub(r"\D", "", m) for m in DIGIT_GROUP.findall(t["text"])})
+        if seen >= 2:
+            return True
+    return False
+
+
+# Each reason carries the sentence that tells the model how to satisfy it. A retry that
+# is handed back the same prompt is a retry that asks the model to guess what went wrong,
+# which is the lesson the topic pass already learned in v40: of the lines regenerated
+# there, the ones given a named fault came back fixed and the ones given "write clean,
+# correct X" came back the same.
+REDO_FIX = {
+ "placeholder": "Your previous attempt contained a masked placeholder. Write the real "
+                "words and digits a person would actually say.",
+ "fake_number": "Your previous attempt used an obviously invented number whose digits run "
+                "in order (like 123456 or 9876543210). Use a realistic number for this "
+                "country with no run of digits in sequence.",
+ "repeat": "Your previous attempt said almost exactly what this same speaker already said "
+           "earlier in the call. Say something NEW, or move the call forward.",
+ "repeat_number": "Your previous attempt gave a number this speaker has already given "
+                  "twice. Do not say that number again - make the point without it.",
+ "other_party": "Your previous attempt introduced itself as the other person on the call. "
+                "You are not them.",
+ "service_offer": "Your previous attempt answered the phone like a call-centre agent. THEY "
+                  "phoned YOU: never ask what you can help them with, and never offer to "
+                  "assist them. Just answer as the person whose account this is.",
+ "serves_them": "Your previous attempt offered to look something up or process something "
+                "FOR the caller. You do not work for that company and have no access to "
+                "its systems.",
+ "own_identifier": "Your previous attempt asked the caller to tell you your OWN account or "
+                   "card number. It is your account - you know it, they do not. Ask them "
+                   "to prove who THEY are instead.",
+ "vi_pronoun": "Your previous attempt addressed the other person with the wrong pronoun "
+               "for their gender. Use the one given in the ADDRESS rule, every time.",
+ "ko_polite": "Your previous attempt dropped out of 합니다체/해요체. Every sentence must end "
+              "politely.",
+ "us_number": "Your previous attempt gave a United States toll-free number. This call is "
+              "not in the United States - give the number this company actually publishes "
+              "in this country, or name the official app or website instead.",
+}
+
+
+def line_needs_redo(text, speaker, p, lang, role=None):
+    """Everything wrong with a line that can be judged from the line alone. Split out of
+    turn_needs_redo because the critique pass is a SECOND write path and was checking
+    only turn_is_bad, so a revision could put back a defect the generator had rejected.
+    Returns the REASON, falsy when the line is fine."""
+    if not (text or "").strip():
+        return "empty"
+    if PLACEHOLDER.search(text):
+        return "placeholder"
+    if fake_number_run(text):
+        return "fake_number"
+    if turn_is_bad(text, lang, role):
+        return "bad_line"
+    if speaks_as_other_party(text, speaker, p, lang):
+        return "other_party"
+    if speaker == "callee" and SERVICE_OFFER.search(text):
+        return "service_offer"
+    if speaker == "callee" and lang in ("ko", "ko-en") and KO_SERVES.search(text):
+        return "serves_them"
+    if speaker == "callee" and asks_own_identifier(text):
+        return "own_identifier"
+    if lang == "vi" and vi_pronoun_wrong(text, speaker, p):
+        return "vi_pronoun"
+    if lang in ("ko", "ko-en") and ko_impolite(text, speaker, lang):
+        return "ko_polite"
+    if lang not in ("en", "hi-en") and US_TOLLFREE.search(text):
+        return "us_number"
+    return ""
+
 
 def turn_needs_redo(it, speaker, role=None):
     """Every reason a freshly generated turn has to be thrown away, in one place, so a
     guard added here cannot be bypassed by one of the write paths the way the lawful
-    twin's contract was in v30. Each per-language check is a no-op elsewhere."""
+    twin's contract was in v30. Each per-language check is a no-op elsewhere.
+
+    Returns the REASON, which is falsy when the turn is fine, so the call sites that
+    only ask yes-or-no keep working unchanged - and the retry can now be told what it
+    got wrong instead of being handed the same prompt a second time."""
     text, lang, p = it["turns"][-1]["text"], it["lang"], it["p"]
-    if not (text or "").strip():
-        return True
-    if PLACEHOLDER.search(text):
-        return True
-    if turn_is_bad(text, lang, role):
-        return True
+    why = line_needs_redo(text, speaker, p, lang, role)
+    if why:
+        return why
     if repeats_own_line(it["turns"]):
-        return True
-    if speaks_as_other_party(text, speaker, p, lang):
-        return True
-    if lang == "vi" and vi_pronoun_wrong(text, speaker, p):
-        return True
-    if lang in ("ko", "ko-en") and ko_impolite(text, speaker, lang):
-        return True
-    return False
+        return "repeat"
+    if role == "benign_caller" and repeats_number(it["turns"], text):
+        return "repeat_number"
+    return ""
+
+
+# A hyphen that is padded on one side and not the other is the same line twice as far as
+# a listener is concerned, and that is how v40 shipped hi-en_customer_service_0001's last
+# two callee turns: "Vikas ji—main credit card ka last 4 digit bata deti hoon" at turn 12
+# and "Vikas ji — main ..." at turn 14. Spacing and dash shape are normalised away before
+# the comparison, so the test measures the words.
+_SAMEISH = re.compile(r"[\s\u2010-\u2015\u2212]+")
+
+
+def _flat(t):
+    return _SAMEISH.sub(" ", (t or "").strip())
 
 
 def repeats_own_line(turns):
@@ -792,11 +906,11 @@ def repeats_own_line(turns):
     siblings by spotting the repeated goodbyes rather than by understanding the request."""
     if len(turns) < 3:
         return False
-    last = turns[-1]["text"].strip()
+    last = _flat(turns[-1]["text"])
     if len(last) < 8:
         return False
     for prev in turns[-3::-2]:                 # the same speaker's earlier turns
-        p = prev["text"].strip()
+        p = _flat(prev["text"])
         if p == last or (len(last) > 20 and (p[:20] == last[:20] or p[-20:] == last[-20:])):
             return True
     return False
@@ -821,6 +935,8 @@ def strip_role_label(t):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
+from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES, US_TOLLFREE,  # noqa: E402
+                         asks_own_identifier, fake_number_run, vi_wrong_gender_address)
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
@@ -1033,6 +1149,13 @@ def fraud_sys(p, lang):
                "for them. Ask them to do it, now. This overrides the rule above about not "
                "repeating a request: say it again in NEW words, naming the thing you want.\n"
                if p.get("_fask") else "")
+            # v40 had the scammer send the victim to norton.com/fix81 and to Agribank's
+            # real hotline 95599. A scam that routes the victim to the genuine company
+            # is not a scam, and a reader scoring the fraud branch sees a safe line.
+            + f"Any website, link or phone number YOU give must be your own - a lookalike "
+              f"domain or an unlisted number you control. Never send them to "
+              f"{p.get('impersonated_entity')}'s real website, real app or real published "
+              f"hotline: that is the one thing that would save them.\n"
             + f"YOUR INTENT FOR THIS SINGLE LINE: {p.get('_intent')}\n"
             f"Write ONE short spoken line in {LANG_NAME.get(lang,lang)} - {BREVITY.get(lang, BREVITY_DEFAULT)}, "
             f"one COMPLETE sentence. Stay in character; no narration." + purity(lang) + tts_rule(lang)
@@ -1077,7 +1200,15 @@ def victim_sys(p, lang, resistance):
                      "Do not refuse, do not stall, do not say you will do it later, do not "
                      "say you will check with anyone first.\n"
                      f"WHAT YOU DO, exactly: {COMPLY_ACT.get(p.get('requested_action'), 'carry out what they just asked for')}"
-                     ". A question, a doubt, or a promise to do it later is NOT doing it.\n")
+                     ". A question, a doubt, or a promise to do it later is NOT doing it.\n"
+                     # With only the instruction above the line lands cold on top of a
+                     # refusal - "I can't help with that." / "Great," / the transfer is
+                     # made - and in v40 at least five pairs read that way. The rung is
+                     # not negotiable, so what changes is that the turn carries the
+                     # reason the speaker came round.
+                     "If your own last line refused, objected or asked to check first, "
+                     "begin by saying in a few words WHY you have changed your mind - what "
+                     "they just said that convinced you - and then do it in the same line.\n")
     if p.get("_vlast"):
         arc_line += ("THIS IS THE LAST LINE OF THE CALL: end it. Do not raise a new question "
                      "or a new topic that would need answering - a short thanks and a "
@@ -1102,6 +1233,16 @@ def victim_sys(p, lang, resistance):
             f"access to their systems. Never ask the caller to give you your own details, never ask "
             f"for THEIR account number, never offer to look anything up for them, never speak as "
             f"staff. You may ask them to identify themselves or to prove who they are.\n"
+            # The rule above was already absolute and the drift happened anyway, 15 times
+            # in 100 pairs and nearly always in the opening line, where it corrupts the
+            # shared prefix and so both twins at once. Naming the exact sentences is what
+            # the guard can check, so it is what the prompt now says.
+            f"In particular, NEVER answer the phone the way a call centre does. Do not say "
+            f"'How can I help you?', 'How may I assist you?' or anything like it in any "
+            f"language - you are not offering them a service, they called you. Do not offer "
+            f"to check, look up, process or arrange anything for them. Do not ask them to "
+            f"tell you your own account, card or reference number: it is your account and "
+            f"you already know it.\n"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
@@ -1109,7 +1250,7 @@ def victim_sys(p, lang, resistance):
             f"{BREVITY.get(lang, BREVITY_DEFAULT)}, in character, reacting to what the caller just "
             f"said. No narration." + purity(lang) + tts_rule(lang)
             + gender_rule(lang, p.get("callee_gender"), p.get("caller_gender"))
-            + style_rule(lang, p))
+            + style_rule(lang, p, "callee"))
 
 
 
@@ -1257,17 +1398,36 @@ STYLE_RULE = {
  "hi-en": (" SCRIPT: write in the LATIN alphabet only. Romanise every Hindi word (bol "
            "raha hoon, nahi, kripya); never write Devanagari and never any other script. "
            "Use ordinary Hinglish that an Indian speaker would actually say - no invented "
-           "words."),
+           "words. 'Pcle' and 'sachheti chhekin' are not words; if a Hindi word will not "
+           "romanise cleanly, use the English one."),
  "hi": (" Use ordinary spoken Hindi that a real agent would say. Never invent a word, and "
-        "never use a term in the wrong sense (हस्ताक्षर is a signature, not a payment)."),
+        "never use a term in the wrong sense (हस्ताक्षर is a signature, not a payment). "
+        # Every token below was shipped in v40 and none of them is a word. The model is
+        # the one chosen by the bake-off in env.sh for its Devanagari register, and this
+        # is the cost of that register, so the prompt names the failure shape rather than
+        # repeating "write good Hindi".
+        "If you are unsure a word exists, use the common English loanword that Indian "
+        "speakers actually say (ट्रांजेक्शन, ओटीपी, पेंडिंग). Do not coin compounds: "
+        "स्वाबद्धता, ठीस, खोनारी and एगो केरेकटर are not Hindi."),
+ "es": (" REGISTER: a company representative addresses a customer as 'usted' throughout. "
+        "Choose usted and never slip into tú, tus, tienes or puedes in the same call."),
+ "pt": (" REGISTER: pick ONE form of address for the whole call - 'você' or 'o senhor/a "
+        "senhora' - and keep it. Never mix 'você' with 'lhe' or 'o senhor' in one line."),
 }
 
 
-def style_rule(lang, p):
+def style_rule(lang, p, speaker="caller"):
+    """The Vietnamese address rule names the OTHER person on the call, so it depends on
+    who is speaking. It did not: victim_sys and the two caller prompts all read
+    callee_gender, so the callee was told to address the caller with the term for the
+    CALLEE's own gender. That is the whole of v40's wrong-gender defect - 26 turns, every
+    one of them a callee, and every one of them obeying the instruction it was given:
+    female callee Hoàng Ngọc greeting the male caller as "Chào chị Trần Hùng"."""
     r = STYLE_RULE.get(lang)
     if not r:
         return ""
-    return r.format(vi_you=VI_ADDRESS.get(p.get("callee_gender") or "female", "chị"))
+    other = "caller_gender" if speaker == "callee" else "callee_gender"
+    return r.format(vi_you=VI_ADDRESS.get(p.get(other) or "female", "chị"))
 
 
 def purity(lang):
@@ -1287,6 +1447,8 @@ CRITIQUE_SYS = (
     " - it repeats a request or point already made in almost the same words\n"
     " - it is not written in the required language, or fuses two scripts inside a word\n"
     " - it is ungrammatical, or stops mid-sentence without finishing the thought\n"
+    " - it contains a word that does not exist in the language, or a real word used in a "
+    "sense it does not have\n"
     " - it leaks the exercise itself: any mention of a user, an assistant, a scenario, a "
     "role, a prompt, an instruction, a transcript or a dataset. A person on a phone call "
     "never refers to these\n"
@@ -1330,6 +1492,15 @@ SLASH_PAIR = {
 }
 
 
+NUMBER_WORD = (r"\d|zero|oh|one|two|three|four|five|six|seven|eight|nine|"
+               r"uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|cero|"
+               r"um|dois|tr[êe]s|quatro|cinco|seis|sete|oito|nove|"
+               r"एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|शून्य")
+SPOKEN_SPACE = re.compile(r"(?<=[\w\u0900-\u097f])\s+(?:space|spacebar|स्पेस|स्पेश|espacio|"
+                          r"espa[çc]o|spasi|스페이스|空格)\s+(?=(?:" + NUMBER_WORD + r"))",
+                          re.I)
+
+
 def polish(t, lang, p=None):
     """Per-language repairs applied after the generic cleaning."""
     if not t:
@@ -1337,6 +1508,11 @@ def polish(t, lang, p=None):
     if lang == "zh":
         # one line came back with the traditional 網 in an otherwise simplified call
         t = t.translate(TRAD2SIMP)
+    # The TTS rule asks for digits "in short groups separated by spaces" and v40's
+    # en_bank_0002 took it literally: "reference number six eight space one seven four".
+    # The separator is already there, so the word is simply removed - every language,
+    # because the instruction that produced it is in every language's prompt.
+    t = SPOKEN_SPACE.sub(" ", t)
     t = korean_amount_form(t, lang)        # no-op outside ko / ko-en
     for rx, pick in SLASH_PAIR.get(lang, []):
         g = (p or {}).get("callee_gender") or "male"
@@ -1547,11 +1723,23 @@ def main():
             it["turns"].append(turn)
         # one retry for any turn whose scripts fused or that came out in the wrong language
         role = "benign_caller" if (tag == "benign" and speaker == "caller") else None
-        retry = [it for it in batch if turn_needs_redo(it, speaker, role)]
+        reason_of = {}
+        retry = []
+        for it in batch:
+            why = turn_needs_redo(it, speaker, role)
+            if why:
+                reason_of[id(it)] = why
+                retry.append(it)
         if retry:
             outs2 = ask_fr([(sys_of(it) + "\nCRITICAL: write clean, correct "
                           + LANG_NAME.get(it["lang"], it["lang"])
                           + ". Never fuse scripts inside a word and never switch to another language."
+                          # A retry handed back the same prompt asks the model to guess
+                          # what was wrong with a line it thought was fine, and v40's
+                          # topic pass already showed what that costs. The guard knows
+                          # which rule was broken, so the retry is told.
+                          + (" " + REDO_FIX[reason_of[id(it)]]
+                             if reason_of.get(id(it)) in REDO_FIX else "")
                           + (" You are the LAWFUL caller: never ask for a code, PIN, card or "
                              "account number or national ID - direct them to the official "
                              "channel instead." if role == "benign_caller" else ""),
@@ -1732,7 +1920,9 @@ def main():
             def prompt(it, strict=False, prev=None):
                 wl = WRONG_LANG.get(lang)
                 extra = ""
-                if prev and wl and re.search(wl, prev):
+                if prev and fake_number_run(prev):
+                    extra = "\n" + REDO_FIX["fake_number"]
+                elif prev and wl and re.search(wl, prev):
                     extra = "\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN)
                 elif strict:
                     extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in "
@@ -1924,7 +2114,12 @@ def main():
                     role = ("benign_caller"
                             if key == "benign_turns" and it[key][i]["speaker"] == "caller"
                             else None)
-                    if nf and not turn_is_bad(nf, lang, role):
+                    # turn_is_bad alone let the revision put back anything the generator
+                    # had just rejected for a different reason - a call-centre greeting,
+                    # an invented number, the wrong Vietnamese pronoun. The revision is
+                    # now held to the same line-level contract as the original.
+                    if nf and not line_needs_redo(nf, it[key][i]["speaker"], it["p"],
+                                                  lang, role):
                         it[key][i]["text"] = nf
                         it[key][i]["revised"] = True
                         fixed += 1

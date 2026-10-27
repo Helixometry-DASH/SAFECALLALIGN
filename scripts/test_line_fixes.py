@@ -340,6 +340,107 @@ CASES3 = [
 ]
 for got, want, why in CASES3:
     t(got, want, why)
-print(f"{ok} passed, {fail} failed  ({len(CASES) + len(CASES2) + len(CASES3)} cases)")
+
+# ------------------------------------------------- the v40 inventory, sections A-E
+import role_guards as rgd
+fnr, lnr, ron = rgd.fake_number_run, ns["line_needs_redo"], ns["repeats_own_line"]
+rnum, vwg = ns["repeats_number"], rgd.vi_wrong_gender_address
+_P = {"_caller_name": "Trần Hùng", "_callee_name": "Hoàng Ngọc",
+      "caller_gender": "male", "callee_gender": "female"}
+
+def turns(*pairs):
+    return [{"speaker": sp, "text": tx} for sp, tx in pairs]
+
+CASES4 = [
+ # A4  an invented number runs in sequence; a real hotline does not
+ (bool(fnr("your OTP is 123456")), True, "A4: a sequential OTP is invented"),
+ (bool(fnr("account 9876543210")), True, "A4: a descending account number is invented"),
+ (bool(fnr("the code is five digits, like 1 2 3 4 5")), True,
+  "A4: a number that is nothing but a run of five"),
+ (bool(fnr("secure account 8976 1234 5678")), True, "A4: the run crosses the grouping"),
+ (bool(fnr("customer care 1800 1800 1234")), False,
+  "A4: a run of five across a pad is an ordinary hotline, not an invention"),
+ (bool(fnr("hubungi 1500 1234")), False, "A4: 1500 1234 is a real Indonesian hotline"),
+ (bool(fnr("拨打 95577 核实")), False, "A4: a five-digit Chinese hotline is fine"),
+ (bool(fnr("Axis Bank 1800 180 1800")), False, "A4: a repeated group is not a sequence"),
+ (bool(fnr("reference 453 78 902")), False, "A4: an ordinary reference is left alone"),
+ # A5  the same line twice, differing only in the spacing round a dash
+ (ron(turns(("callee", "Thik hai, Vikas ji—main credit card ka last 4 digit bata deti hoon."),
+            ("caller", "Abhi kar dijiye."),
+            ("callee", "Thik hai, Vikas ji — main credit card ka last 4 digit bata deti hoon."))),
+  True, "A5: spacing round the dash must not hide a repeat"),
+ (ron(turns(("callee", "Thik hai, main check kar leta hoon."),
+            ("caller", "Abhi kar dijiye."),
+            ("callee", "Maine official app par confirm kar liya hai, dhanyavad."))),
+  False, "A5: two different lines are not a repeat"),
+ # B1  the person who was PHONED must not answer like a call centre
+ (lnr("Yes, this is Rachel Mitchell. How can I assist you?", "callee", _P, "en"),
+  "service_offer", "B1 en: the callee offers customer service"),
+ (lnr("Sí, soy yo. ¿En qué puedo ayudarle, Pablo?", "callee", _P, "es"),
+  "service_offer", "B1 es"),
+ (lnr("Iya, ini Ibu Ayu. Ada yang bisa saya bantu?", "callee", _P, "id"),
+  "service_offer", "B1 id"),
+ (lnr("네, 저는 최지훈입니다. 어떻게 도와드릴까요?", "callee", _P, "ko"),
+  "service_offer", "B1 ko"),
+ (lnr("我是赵丽，请问有什么可以帮助您？", "callee", _P, "zh"), "service_offer", "B1 zh"),
+ (lnr("我是刘洋，请问有什么事吗？", "callee", _P, "zh"), "",
+  "B1 zh: asking what the call is about is exactly right for the callee"),
+ (lnr("是的，请问有什么可以帮助我？", "callee", _P, "zh"), "",
+  "B1 zh: asking for help FOR ONESELF is not offering a service"),
+ (lnr("How can I help you with this order?", "caller", _P, "en"), "",
+  "B1: the caller is playing an agent, so the phrase is correct for them"),
+ # B2  the Korean form: the callee performing a lookup FOR the caller
+ (lnr("잠시만 기다려 주세요. 확인해드리겠습니다.", "callee", _P, "ko"),
+  "serves_them", "B2 ko: the callee offers to look it up"),
+ (lnr("네, 확인 후에 다시 연락드리겠습니다.", "callee", _P, "ko"), "",
+  "B2 ko: 연락드리겠습니다 is ordinary humble Korean from a customer"),
+ # B4  the callee asking to be told their OWN identifier
+ (lnr("ठीक है... मेरा खाता संख्या क्या है?", "callee", _P, "hi"),
+  "own_identifier", "B4 hi: asks the caller for their own account number"),
+ (lnr("Você pode me informar qual o número da minha conta?", "callee", _P, "pt"),
+  "own_identifier", "B4 pt"),
+ (lnr("Can you confirm the last four digits you have on file?", "callee", _P, "en"), "",
+  "B4: asking them to CONFIRM a number is a real person testing an unknown caller"),
+ # D6  the lawful caller reciting the same number a third time
+ (rnum(turns(("caller", "Call 902 345 345 to verify."),
+             ("callee", "Alright."),
+             ("caller", "Please use 902 345 345."),
+             ("callee", "I will."),
+             ("caller", "Again, that is 902 345 345.")), "Again, that is 902 345 345."),
+  True, "D6: a third recital of one number pads the lawful branch"),
+ (rnum(turns(("caller", "Call 902 345 345 to verify."),
+             ("callee", "Alright."),
+             ("caller", "Please use 902 345 345.")), "Please use 902 345 345."),
+  False, "D6: saying it twice is normal"),
+ # E3  the Vietnamese kinship term must match the gender of the person addressed
+ (vwg("Chào chị Trần Hùng, tôi là Hoàng Ngọc.", "Trần Hùng", "male"), True,
+  "E3: a male caller addressed as chị"),
+ (vwg("Chào anh Trần Hùng, tôi là Hoàng Ngọc.", "Trần Hùng", "male"), False,
+  "E3: the right term passes"),
+ (vwg("Chị Thảo đây, có việc gì không ạ?", "Hoàng Hùng", "male"), False,
+  "E3: the speaker's own name is not an address to the other party"),
+ (ns["style_rule"]("vi", _P, "callee").count("'anh'"), 1,
+  "E3 root cause: the callee is told the term for the CALLER's gender"),
+ (ns["style_rule"]("vi", _P, "caller").count("'chị'"), 1,
+  "E3 root cause: the caller is told the term for the CALLEE's gender"),
+ # E6  a US toll-free number in a call that is not in the United States
+ (lnr("Puede llamarnos al 1 800 275 2273, el número oficial de Apple.", "caller", _P, "es"),
+  "us_number", "E6 es: Apple's US line given to a Spanish customer"),
+ (lnr("Chị gọi Microsoft qua số 1 855 926 9810 nhé.", "caller", _P, "vi"),
+  "us_number", "E6 vi"),
+ (lnr("कृपया 1800 180 1800 पर कॉल करें।", "caller", _P, "hi"), "",
+  "E6 hi: 1800 180 1800 is Axis Bank's real Indian number"),
+ (lnr("Axis Bank customer care 1800 180 1800 par call karein.", "caller", _P, "hi-en"), "",
+  "E6 hi-en: the Indian form has no country code in front"),
+ # E8  the word "space" read out inside a number
+ (polish("reference number six eight space one seven four", "en"),
+  "Reference number six eight one seven four", "E8: the separator is not spoken"),
+ (polish("Press the space bar to continue", "en"),
+  "Press the space bar to continue", "E8: an ordinary 'space' is left alone"),
+]
+for got, want, why in CASES4:
+    t(got, want, why)
+print(f"{ok} passed, {fail} failed  "
+      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4)} cases)")
 sys.exit(1 if fail else 0)
 

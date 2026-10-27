@@ -10,6 +10,7 @@ def load():
             "role_for_gender", "role_is_english", "speaks_as_other_party", "given_name", "korean_amount_form",
             "vi_pronoun_wrong", "ko_impolite", "role_is_english", "repeats_own_line", "style_rule",
             "purity", "tts_rule", "gender_rule", "salvage_fragment",
+            "repeats_number", "_flat", "vi_named_wrong", "line_needs_redo",
             "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts",
             "topic_bad"}
     keep = []
