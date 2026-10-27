@@ -196,15 +196,30 @@ def _sentences(text):
     return out
 
 
-def drop_service_offer(text):
-    """The line with its call-centre offer removed, or the line unchanged when that
-    would leave nothing to say."""
-    kept = [x for x in _sentences(text) if not SERVICE_OFFER.search(x)]
-    out = "".join(kept).strip().rstrip(_DANGLING)
+def _without(text, drop):
+    """`text` with every sentence that `drop` rejects removed, or `text` unchanged when
+    that would leave nothing to say."""
+    out = "".join(x for x in _sentences(text) if not drop(x)).strip().rstrip(_DANGLING)
     if len(out) < 4:
         return text
-    # the offer often carried the only terminator, and qc counts an unterminated turn
+    # the removed sentence often carried the only terminator, and qc counts a turn
+    # without one as cut
     return out if out[-1] in ".?!。？！…" else out + "."
+
+
+def drop_service_offer(text):
+    return _without(text, SERVICE_OFFER.search)
+
+
+def drop_wrong_script(text, wrong):
+    """The line with any sentence in the wrong script removed. The script gate is the
+    one gate that has to read zero, and it was still reaching the data by exhausting
+    its single retry: v44 shipped ten Korean turns ending in the Chinese tag 什么事吗?,
+    all of them at turn 1 and so in the shared prefix of both twins. Dropping the
+    sentence leaves "네, 맞습니다." - a correct answer to "am I speaking with you?"."""
+    if not wrong:
+        return text
+    return _without(text, lambda x: re.search(wrong, x))
 
 
 # A15. The scam must not route the victim to safety, and prompt wording alone did not

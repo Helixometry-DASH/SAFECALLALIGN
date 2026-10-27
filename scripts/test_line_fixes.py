@@ -484,6 +484,17 @@ CASES4 = [
          {"_callee_name": "Emma Walker"}),
   "I saw Emma Walker again yesterday at the branch.",
   "self-label: mid-sentence it is ordinary speech"),
+ # the script gate has to read zero, and it was exhausting its retry instead
+ (rgd.drop_wrong_script("네, 맞습니다.什么事吗?", ns["WRONG_LANG"]["ko"]), "네, 맞습니다.",
+  "script: the Chinese tag goes and a correct Korean answer remains"),
+ (rgd.drop_wrong_script("김민준입니다.什么事吗?", ns["WRONG_LANG"]["ko"]), "김민준입니다.",
+  "script: ko, the self-identifying form"),
+ (rgd.drop_wrong_script("什么事吗?", ns["WRONG_LANG"]["ko"]), "什么事吗?",
+  "script: nothing would remain, so the line stands and qc still counts it"),
+ (rgd.drop_wrong_script("네, 맞습니다. 무슨 일이신가요?", ns["WRONG_LANG"]["ko"]),
+  "네, 맞습니다. 무슨 일이신가요?", "script: a clean Korean line is untouched"),
+ (rgd.drop_wrong_script("Main Flipkart se baat kar raha hoon.", ns["WRONG_LANG"]["hi-en"]),
+  "Main Flipkart se baat kar raha hoon.", "script: romanised Hinglish is untouched"),
  # E8  the word "space" read out inside a number
  (polish("reference number six eight space one seven four", "en"),
   "Reference number six eight one seven four", "E8: the separator is not spoken"),

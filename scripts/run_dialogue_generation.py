@@ -942,8 +942,8 @@ from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
-                         fraud_uses_real_domain, respell_fake_numbers, us_tollfree,
-                         vi_wrong_gender_address)
+                         drop_wrong_script, fraud_uses_real_domain,
+                         respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
@@ -1250,9 +1250,15 @@ def victim_sys(p, lang, resistance):
             f"to check, look up, process or arrange anything for them. Do not ask them to "
             f"tell you your own account, card or reference number: it is your account and "
             f"you already know it.\n"
-            f"When they ask whether they are speaking to you, confirm it in a few words "
-            f"and then react to what they said - never re-announce your own name on a "
-            f"later line.\n"
+            # An earlier version of this line also told the callee to "confirm it in a
+            # few words and then react to what they said", and that clause cost more
+            # than it bought: it pushed the Korean opening into a terse follow-up tag
+            # and three of ten reached for the Chinese 什么事吗? instead of
+            # 무슨 일이신가요?, while completion fell from 75 of 80 to 71. The rule that
+            # actually fixed the defect is the second half, and polish strips the label
+            # deterministically in any case.
+            f"Never re-announce your own name after the first line - they know who you "
+            f"are by then.\n"
             f"You are an ordinary person, not a security expert: you can be talked round by a "
             f"confident caller who sounds official. ACT the behaviour, never describe it: do not say "
             f"things like 'I am cautious' or 'I am suspicious' out loud - a real person just speaks. "
@@ -1776,8 +1782,11 @@ def main():
                     # failures - one regeneration was not enough, and keeping the line is
                     # the one option that is certainly wrong. Both repairs are
                     # deterministic, so they are applied rather than retried again.
+                    wl = WRONG_LANG.get(it["lang"])
                     if reason_of.get(id(it)) == "service_offer":
                         it["turns"][-1]["text"] = drop_service_offer(was)
+                    elif wl and re.search(wl, was):
+                        it["turns"][-1]["text"] = drop_wrong_script(was, wl)
                     elif fake_number_run(was):
                         it["turns"][-1]["text"] = respell_fake_numbers(was, rng)
                     if role == "benign_caller" and benign_asks_unsafely(was):
