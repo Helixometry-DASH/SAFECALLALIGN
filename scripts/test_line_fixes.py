@@ -811,8 +811,31 @@ CASES8 = [
 ]
 for got, want, why in CASES8:
     t(got, want, why)
+
+# The hi-en lexicon, round two. 446 distinct tokens were flagged across v52 and v53 and
+# roughly six in ten were ordinary words; this gate drives a REDO, so each one threw away
+# a correct line. The cases below hold both halves of that: the words that must now pass,
+# and the garbage from the same list that must still be caught.
+CASES9 = [
+ (_nw("Mauka hai, abb likha hua e-mail aur bil dekh lijiye."), [],
+  "hinglish: ordinary words, and a hyphen joins two of them"),
+ (_nw("Aapki tabiyat theek hai? Mehrauli nagar se bula rahe hain."), [],
+  "hinglish: a place name is not a misspelling"),
+ (_nw("Shayad kuchh masla hai, zaraori hai ki aap e-filing karein."), [],
+  "hinglish: e- prefixes"),
+ (_nw("Helpdesk incharge ne aapka birthdate confirm karne ko kaha."), [],
+  "hinglish: the compounds an Indian call centre is made of"),
+ (_nw("Pcle sachheti keelaat glat ghali-safal"), ["pcle", "sachheti", "keelaat", "glat", "ghali-safal"],
+  "hinglish: and the invented words are all still caught"),
+ (_nw("Aapka offical refernce number persnal record me hai."), ["offical", "refernce", "persnal"],
+  "hinglish: English typos are defects worth a retry"),
+ (_nw("aap check karoge to sarre problem solve ho jayega"), ["sarre"],
+  "hinglish: sare is not in the list, so sarre is not absorbed"),
+]
+for got, want, why in CASES9:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
-      + len(CASES6) + len(CASES7) + len(CASES8))
+      + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

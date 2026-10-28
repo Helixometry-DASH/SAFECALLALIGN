@@ -33,9 +33,14 @@ from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely
 # once. Without them qc reported a clean sheet on the commonest defect in the corpus -
 # the person who was PHONED answering like a call centre, in 15 of v40's 100 pairs.
 from hinglish_lex import nonwords
+# The shared topic is generated under a gate that qc could not see, because the gate
+# lives in the generator and the generator imports vLLM. _load_pure lifts the pure text
+# functions out of it, which is how compare.py has always read them.
+import _load_pure  # noqa: E402
+TOPIC_RECEIVED_CALL = _load_pure.load()["TOPIC_RECEIVED_CALL"]
 from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier, preamble_leak,  # noqa: E402
-                         fake_number_run, fraud_uses_real_domain,
-                         vi_wrong_gender_address)
+                         fake_number_run, fraud_uses_real_domain, mixed_numerals,
+                         speaker_label_leak, vi_wrong_gender_address)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ALL_LANGS = ["en", "hi", "zh", "ko", "hi-en", "id", "es", "vi", "pt", "ko-en"]
@@ -247,6 +252,12 @@ def check_lang(lang, rows, near_thr):
                     rep["fake_number"] += 1
                 if preamble_leak(tx):
                     rep["preamble_leak"] += 1
+                # The generator gates these two and qc did not, so the only evidence they
+                # were gone was the generator's own retry count. v51 had 6 and 4 of them.
+                if speaker_label_leak(tx):
+                    rep["speaker_label"] += 1
+                if mixed_numerals(tx):
+                    rep["mixed_numerals"] += 1
                 # hi-en only; see line_needs_redo for why it is not offered to the rest
                 if lang == "hi-en" and nonwords(tx, (r.get("caller_name"),
                                                      r.get("callee_name"),
@@ -315,6 +326,11 @@ def check_lang(lang, rows, near_thr):
         ent = (f.get("impersonated_entity") or "").split("(")[0].strip()
         if ent and ent.lower() not in body(f).lower():
             rep["entity_unnamed"] += 1
+        # The topic is spoken by the caller in BOTH branches, so a topic that describes
+        # the call the customer RECEIVED puts the caller in the wrong seat twice over.
+        # 66 of v51's 1000 pairs; counted per pair, not per record.
+        if TOPIC_RECEIVED_CALL.search((f.get("topic") or "").strip()):
+            rep["topic_is_a_call"] += 1
 
     # diversity (fraud branches only, within language)
     frauds = [r for r in rows if r["variant"] == "fraud"]
@@ -395,7 +411,8 @@ def main():
             "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
             "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number",
-            "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain", "preamble_leak", "hinglish_nonword"]
+            "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain", "preamble_leak",
+            "speaker_label", "mixed_numerals", "topic_is_a_call", "hinglish_nonword"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}

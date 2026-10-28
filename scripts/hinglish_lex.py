@@ -278,8 +278,44 @@ def _words(blob):
     return {w for w in re.split(r"\s+", blob.strip().lower()) if w}
 
 
-HINGLISH = _words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_NAMES)
-ENGLISH = _words(_ENG) | _words(_ENG_IN)
+# Round two, read off the 446 distinct tokens the gate flagged across v52 and v53's
+# hi-en. Roughly six in ten were ordinary words, and this gate drives a REDO, so every
+# one of them was a correct line thrown away and generated again. Only words I could
+# place are added; anything I was unsure of is left flagged, because a missed typo costs
+# one word in a line and a false flag costs the whole line. "sare" is deliberately NOT
+# here: the Hinglish half is folded, so adding it would absorb "sarre" exactly as "share"
+# once did, and the suite has a case for that.
+_HI_MORE2 = """
+aarthik aawaj abb achi agli ajeeb anand araha aaraha arey asaar ashirvaad aukat azaadi
+baahri baap baarish bacche bachao bandobast bazar bhale bhul bil bula bulaye bulaya
+chahie chahiyega chahonga cheet chiz dhai dhan dhang dil dukan dusro dusre ekdam ekbaar
+ekta faida fayda gaon ghus haar haq har hamra hamre hmare hmne humlog humre huwa huya
+huyi intazaar izzat jada jarur jeet jitne jod kaagaz kaamyaab kah kahoon khatam khela
+kholne khushi krke krna krne kro kuchh likha likhna matlb lakin lejiye liyega maafee
+maam mam maan mauka minut naak nagar nazar neeche nikal nikalo pahale pahele pahuch
+pahucha pahuchega pahunch pohunche pasport pattar phansi prakar puri purey rakh rahoon
+rahun sabar sabit sabko sabkuch safed sahaj samajhaya samajhayein sambandhit samjhna
+sankat seekh seekha shabd shakayat shanti shayd shayad taang tabiyat tareqa tarikay
+terah tumhare uper upr uthakar uthayi vyaapar wakt zaraori zimmedar zindagi ziyada
+jaanakari jaankaar nhin naki jaen jaega karege karonge karuga sakate sakati sakein
+sadasyata nafrat nirdeshan paoun paounge puchun raashi nazarandazi naitik mulaqat
+daan dalen doon jiye kaif kalakar kaisay layak layein mande manane mangayga saaf
+masla mereko bataen batayenge batayiye batadi bataya
+"""
+# Places and surnames the model reaches for to make an Indian call concrete. A place
+# name is not a misspelling, and `allow` only carries the two people on this call.
+_PLACES = """
+malviya mehrauli jhandewalan mahanagar murti rishabh rajat kundu thakur balu sukhadiya
+"""
+# English the american-english list does not have, and the compounds these calls are
+# made of
+_ENG_IN2 = """
+helpdesk incharge birthdate textbox qrcode passcode reconfirmation
+"""
+
+HINGLISH = (_words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_HI_MORE2)
+            | _words(_NAMES) | _words(_PLACES))
+ENGLISH = _words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2)
 
 _DICT = "/usr/share/dict/words"
 if os.path.exists(_DICT):
@@ -391,6 +427,12 @@ def nonwords(text, allow=()):
                 "couldn", "shouldn", "aren", "ain", "mustn", "needn", "y")):
             continue
         if _is_join(lw):
+            continue
+        # A hyphen joins two words and either half may be a single letter: "e-mail",
+        # "e-filing", "e-KYC", "re-verify". Each half is checked, so a compound with an
+        # invented half - v53's "ghali-safal" - is still flagged.
+        if "-" in lw and all(known_word(p) or _SKIP.match(p)
+                             for p in lw.split("-") if p):
             continue
         if lw not in out:
             out.append(lw)
