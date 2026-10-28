@@ -347,6 +347,10 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=8192)
     ap.add_argument("--tp", type=int, default=1)
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--coherence-log", default="",
+                    help="write every coherence finding, kept or dropped, with the turn "
+                         "it names and the turn it conflicts with, so the checker can be "
+                         "read by hand before it is trusted")
     args = ap.parse_args()
     out_dir = args.out or (args.dir.rstrip("/") + "_repaired")
 
@@ -415,7 +419,7 @@ def main():
         return [o.outputs[0].text for o in llm.generate(prompts, sp)]
 
     if args.coherence:
-        _coherence_phase(plan, ask, SP_CHECK)
+        _coherence_phase(plan, ask, SP_CHECK, args.coherence_log)
 
     _repair_phase(plan, ask, SP_FIX)
 
@@ -440,7 +444,7 @@ def main():
 
 
 # ---------------------------------------------------------------- phase 2: coherence
-def _coherence_phase(plan, ask, sp):
+def _coherence_phase(plan, ask, sp, log_path=""):
     """The LLM reads each whole branch and names the turns that do not cohere.
 
     Its findings are DATA, not instructions, and they are filtered twice before anything
@@ -464,10 +468,14 @@ def _coherence_phase(plan, ask, sp):
                                           transcript(rec["turns"])))
                 for _, _, _, rec in jobs], sp)
     kept = dropped = 0
+    log = []
     for (lang, ri, v, rec), o in zip(jobs, outs):
         try:
             j = json.loads(re.search(r"\{.*\}", o, re.S).group(0))
         except Exception:
+            dropped += 1
+            log.append({"lang": lang, "pair": rec.get("pair_id"), "branch": v,
+                        "verdict": "unparsable", "raw": o[:400]})
             continue
         pr, reps, regens = plan[lang][ri]
         pre = pr["fraud"].get("prefix_turns") or 4
@@ -479,18 +487,36 @@ def _coherence_phase(plan, ask, sp):
                 dropped += 1
                 continue
             why = str(item.get("why") or "").strip()
+            row = {"lang": lang, "pair": rec.get("pair_id"), "branch": v,
+                   "turn": t + 1, "conflicts_with": cw + 1, "why": why}
             if not (0 <= t < len(rec["turns"])) or not (0 <= cw < len(rec["turns"])):
                 dropped += 1
+                row["verdict"] = "dropped: turn out of range"
+                log.append(row)
                 continue
             if t == cw or not why:
                 dropped += 1
+                row["verdict"] = "dropped: self-conflict or no reason"
+                log.append(row)
                 continue
             kept += 1
+            row["verdict"] = "kept"
+            row["speaker"] = rec["turns"][t].get("speaker")
+            row["text"] = rec["turns"][t].get("text")
+            row["other_speaker"] = rec["turns"][cw].get("speaker")
+            row["other_text"] = rec["turns"][cw].get("text")
+            row["prefix_turns"] = pre
+            log.append(row)
             target = "prefix" if t < pre else v
             reps.append((target, t, "incoherent:%s (conflicts with turn %d)" % (why, cw + 1)))
     print("=== phase 2: LLM coherence check over %d branches" % len(jobs))
     print("   %d findings kept, %d dropped for not naming a conflicting turn"
           % (kept, dropped))
+    if log_path:
+        with open(log_path, "w", encoding="utf-8") as fh:
+            for row in log:
+                fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+        print("   findings written to %s" % log_path)
 
 
 # ---------------------------------------------------------------- phase 3: repair

@@ -288,16 +288,65 @@ def fraud_uses_real_domain(text, entity):
 # nothing to say about a cooperative English sentence, so it reached the data untouched.
 # Anchored at the start of the line and required to name the task, so an ordinary "Sure,
 # here is the reference number" is not touched.
+# A16 was written off one sample and matched only "here is the next line:". The model
+# also writes "here's a compliant, lawful response from the caller:" and "here is the
+# caller's next line:", so the words between the opener and the noun are now free. The
+# anchors that keep it honest are the noun and the colon: "Here's the thing: I don't give
+# my PIN out" and "Here is your reference number: 48 2619" are lines a real person says,
+# and neither ends in one of these nouns.
 PREAMBLE = re.compile(
     r"^\s*(?:sure|certainly|of course|okay|ok|here(?:'s| is)|got it)?[,:\s]*"
-    r"(?:here(?:'s| is)|below is|this is)\s+(?:the\s+|a\s+|your\s+)?"
-    r"(?:next\s+|requested\s+|following\s+)?"
+    r"(?:here(?:'s| is)|below is|this is)\s+[^.:\n]{0,60}?"
     r"(?:line|turn|reply|response|message|utterance|dialogue|translation|version)\b"
     r"[^.:\n]*[:\-—]\s*", re.I)
 
+# Chinese and Korean write the same leak with their own frame: "以下是 ... ：". The noun
+# list above is English, so the Latin pattern cannot see it. It needs the same anchor the
+# Latin one has - a word for the thing being introduced - because the frame alone is
+# ordinary speech: v51's zh_card_pickup_courier_0002 says "好的，这是我的银行卡号：5207 ...",
+# "OK, this is my bank card number:", which is the victim talking and nothing else.
+CJK_PREAMBLE = re.compile(
+    r"^\s*(?:好的|没问题|当然|네|알겠습니다)?[，,\s]*"
+    r"(?:以下是|下面是|这是|다음은|아래는)[^：:\n]{0,40}?"
+    r"(?:句话|回应|回复|答复|台词|内容|对话|译文|版本|대사|생답|답변|문장|대화)"
+    r"[^：:\n]{0,20}[：:]\s*")
+
+# Sometimes the model writes the SCRIPT instead of the line, leaving a speaker label in
+# the turn body. v51 had "...suspicious activity. Callee: Seized?" at turn 4 - inside the
+# SHARED PREFIX, so one slip cost both twins - and two Chinese turns that opened with a
+# preamble and then "Caller:". A speaker label is never speech, in any of the ten
+# varieties, so this is checked everywhere and not only at the start of the line.
+SPEAKER_LABEL = re.compile(
+    r"(?:^|[\s\"'“‘(（])"
+    r"(?:caller|callee|customer|agent|speaker|user|assistant|victim|scammer|fraudster)"
+    r"\s*[:：]", re.I)
+
 
 def preamble_leak(text):
-    return bool(PREAMBLE.search(text or ""))
+    t = text or ""
+    return bool(PREAMBLE.search(t) or CJK_PREAMBLE.search(t))
+
+
+def speaker_label_leak(text):
+    return bool(SPEAKER_LABEL.search(text or ""))
+
+
+# A spelled-out numeral glued to a digit, or a run of spelled-out digits with a bare
+# numeral inside it: v51 said "one-eight-zero-zero-four-three-two-seven-three37" and
+# "one eight zero zero three four six three two72". A bare space between the two forms is
+# NOT enough on its own - the first version of this flagged "can you spell out 800 390
+# 762 one more time?", which is ordinary English, and 18 of its 22 hits were that shape.
+_WNUM = r"(?:zero|one|two|three|four|five|six|seven|eight|nine|oh)"
+_MIXNUM = tuple(re.compile(x, re.I) for x in (
+    _WNUM + r"\d|\d" + _WNUM,                                  # glued: "three37"
+    _WNUM + r"[\-\u2011]\d|\d[\-\u2011]" + _WNUM,             # hyphenated: "zero-3"
+    r"(?:" + _WNUM + r"[\s\-\u2011]){2,}\d+(?:[\s\-\u2011]" + _WNUM + r")",
+    r"\d+[\s\-\u2011](?:" + _WNUM + r"[\s\-\u2011]){2,}"))
+
+
+def mixed_numerals(text):
+    t = text or ""
+    return any(rx.search(t) for rx in _MIXNUM)
 
 
 def drop_preamble(text):

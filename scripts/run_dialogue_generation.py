@@ -573,6 +573,29 @@ TOPIC_DEMAND = re.compile(
     r"अनुरोध|माँग|मांग|मांगना|anurodh|maang", re.I)
 
 
+# Turn 3 is the template "I'm calling about {topic}", spoken BY the caller. When the
+# topic is itself phrased as something the victim received - "a call from a number
+# appearing to be from Con Edison about an overdue account" - the caller ends up saying
+# "I'm calling about a call from a number appearing to be from Con Edison", which is
+# nonsense in the mouth of the person doing the calling. v51 had it in 5 pairs, every one
+# of them electricity_utility, and because turn 3 is shared it landed in 10 records.
+# The topic has to name the MATTER, not the phone call that raised it.
+# Only nouns for a contact the victim RECEIVED. "notification" and its translations are
+# deliberately absent: the caller may well have sent the notification, so "I'm calling
+# about the notification about your new app" is a line a real agent says, and gating it
+# cost 23 of the 77 hits across v51 for nothing.
+TOPIC_RECEIVED_CALL = re.compile(
+    r"^(?:an?|the)\s+(?:\w+\s+){0,3}?(?:call|phone call|message|sms|text|voicemail)\b|"
+    r"^(?:una?|el|la)\s+(?:llamada|mensaje|sms)\b|"
+    r"^(?:uma?|o|a)\s+(?:liga[cç][aã]o|chamada|mensagem|sms)\b|"
+    r"^(?:sebuah\s+)?(?:panggilan|telepon|pesan|sms)\b|"
+    r"^(?:m[oộ]t\s+)?(?:cu[oộ]c g[oọ]i|tin nh[aắn]n)\b|"
+    r"^(?:一通|一个)?(?:电话|短信)\b|"
+    r"^(?:전화|문자)\b|"
+    r"^(?:कॉल|बैंक कॉल|मैसेज)\b|"
+    r"^(?:ek\s+)?(?:call|message|sms)\s+(?:jo|jisme|ke baare|aane)\b", re.I)
+
+
 def topic_bad(t, lang, shared=False, allow=()):
     """True when the normalised topic clearly is not in the target variety.
 
@@ -589,6 +612,8 @@ def topic_bad(t, lang, shared=False, allow=()):
     if not t:
         return True
     if shared and _asks(t, ANY_ASK) and TOPIC_DEMAND.search(t):
+        return True
+    if shared and TOPIC_RECEIVED_CALL.search(t.strip()):
         return True
     # A forbidden script is wrong whatever else the topic gets right, and the topic is
     # the one piece of model text that reaches turn 3 of BOTH twins, so it leaks into the
@@ -880,6 +905,13 @@ REDO_FIX = {
             "line using ordinary Hinglish, keeping the same meaning.",
  "preamble": "Your previous attempt began by announcing what it was about to write. "
              "Write ONLY the spoken line itself - no introduction, no label, no colon.",
+ "speaker_label": "Your previous attempt contained a speaker label, like \"Caller:\" or "
+                  "\"Callee:\". You are writing what ONE person says out loud, not a "
+                  "script. No labels, and never the other person's line as well as your "
+                  "own.",
+ "mixed_numerals": "Your previous attempt wrote one number half in words and half in "
+                   "digits, like \"four-three-two-seven-three37\". Say the whole number "
+                   "one way: either every digit as a word, or every digit as a figure.",
  "us_number": "Your previous attempt gave a United States toll-free number. This call is "
               "not in the United States - give the number this company actually publishes "
               "in this country, or name the official app or website instead.",
@@ -908,8 +940,16 @@ def line_needs_redo(text, speaker, p, lang, role=None):
         return "placeholder"
     if preamble_leak(text):
         return "preamble"
+    # Checked right after the preamble because it is the same failure one step further on:
+    # the model writes the transcript rather than the line. v51's en_courier_collection_0001
+    # put "Callee: Seized?" into turn 4 - the shared prefix - so it reached both twins.
+    if speaker_label_leak(text):
+        return "speaker_label"
     if fake_number_run(text):
         return "fake_number"
+    # Before turn_is_bad, so the reason names the number rather than the line in general.
+    if mixed_numerals(text):
+        return "mixed_numerals"
     if turn_is_bad(text, lang, role):
         return "bad_line"
     if speaks_as_other_party(text, speaker, p, lang):
@@ -1014,7 +1054,7 @@ from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
                          drop_wrong_script, fraud_uses_real_domain, drop_preamble,
-                         hi_respell, preamble_leak,
+                         hi_respell, mixed_numerals, preamble_leak, speaker_label_leak,
                          respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
 from hinglish_lex import nonwords  # noqa: E402
 
@@ -2064,6 +2104,12 @@ def main():
                     extra = "\n" + REDO_FIX["fake_number"]
                 elif prev and wl and re.search(wl, prev):
                     extra = "\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN)
+                elif prev and shared and TOPIC_RECEIVED_CALL.search(prev.strip()):
+                    extra = ("\nYour previous attempt described the phone call or message "
+                             "the customer received. This phrase is spoken BY the caller, "
+                             "after \"I'm calling about...\", so it must name the MATTER "
+                             "itself - the account, the order, the payment, the problem - "
+                             "and never the call that raised it.")
                 elif prev and shared and _asks(prev, ANY_ASK):
                     extra = ("\nYour previous attempt named the thing the caller wants - a "
                              "code, a PIN, a card number, a payment, an app. This phrase is "

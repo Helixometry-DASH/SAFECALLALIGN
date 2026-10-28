@@ -13,7 +13,7 @@ def load():
             "repeats_number", "_flat", "vi_named_wrong", "line_needs_redo",
             "redo_hint", "REDO_FIX",
             "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts",
-            "topic_bad"}
+            "topic_bad", "TOPIC_RECEIVED_CALL", "TOPIC_DEMAND"}
     keep = []
     for n in tree.body:
         if isinstance(n, (ast.Import, ast.ImportFrom)):

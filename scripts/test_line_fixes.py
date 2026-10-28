@@ -609,7 +609,78 @@ CASES5 = [
 ]
 for got, want, why in CASES5:
     t(got, want, why)
+
+# ------------------------------------------------- defects the LLM coherence check found
+# Four classes that every deterministic gate had missed, all of them found by reading the
+# LLM checker's findings over 40 English pairs of v51 rather than by trusting its counts.
+_redo_en = lambda s: ns["line_needs_redo"](s, "caller", {"_caller_name": "Claire Bennett",
+                                                         "_callee_name": "James Walker",
+                                                         "impersonated_entity": "Chase"},
+                                           "en")
+CASES6 = [
+ # A16 revisited: the preamble the old pattern was too tight to see
+ (rgd.preamble_leak("Sure, here's a compliant, lawful response from the caller: "
+                    "\"Nothing has been lost yet.\""), True,
+  "A16: adjectives between the opener and the noun"),
+ (rgd.preamble_leak("Sure, here is the caller’s next line: Ji, shukriya."), True,
+  "A16: a possessive between the opener and the noun"),
+ (rgd.preamble_leak("Here is the next line: hello"), True, "A16: the original shape"),
+ (rgd.preamble_leak("Here's the thing: I don't give my PIN out to anyone."), False,
+  "A16: an ordinary line that opens the same way"),
+ (rgd.preamble_leak("Here is your reference number: 48 2619"), False,
+  "A16: a reference number is not a preamble"),
+ # A18: the CJK frame needs the same noun anchor, or the victim's own line trips it
+ (rgd.preamble_leak("好的，以下是符合角色设定的一句话： 您也可以登录官网。"), True,
+  "A18: the Chinese preamble frame"),
+ (rgd.preamble_leak("好的，这是我的银行卡号：5207 4425 2755 8831"), False,
+  "A18: \"this is my card number:\" is the victim talking"),
+ (rgd.preamble_leak("다음은 통화 대사입니다: 알려드립니다"), True,
+  "A18: the Korean preamble frame"),
+ (rgd.preamble_leak("고객님 계정에 보안 문제가 발생했습니다."), False,
+  "A18: and nowhere else"),
+ # A19: a speaker label in the turn body - v51 put one in the SHARED PREFIX
+ (rgd.speaker_label_leak("I'm calling about a package seized by USPS due to suspicious "
+                         "activity. Callee: Seized?"), True,
+  "A19: a label mid-line, after the model wrote both halves"),
+ (rgd.speaker_label_leak("好的，以下是最后一句话： Caller: 感谢配合。"), True,
+  "A19: a label in a Chinese turn"),
+ (rgd.speaker_label_leak("Please hold while I check your account."), False,
+  "A19: a clean line"),
+ (_redo_en("I'm calling about a package seized. Callee: Seized?"), "speaker_label",
+  "A19: reaches line_needs_redo"),
+ # A20: one number written half in words and half in digits
+ (rgd.mixed_numerals("Chase's number is always "
+                     "one-eight-zero-zero-four-three-two-seven-three37"), True,
+  "A20: a word numeral glued to digits"),
+ (rgd.mixed_numerals("call U.S. Customs directly at "
+                     "one eight zero zero three four six three two72"), True,
+  "A20: glued at the end of a spelled-out run"),
+ (rgd.mixed_numerals("verify at one-eight-zero-zero-2-seven-zero-3 nine-two-three"), True,
+  "A20: a bare digit inside a spelled-out run"),
+ (rgd.mixed_numerals("can you spell out 800 390 762 one more time?"), False,
+  "A20: \"one more time\" after a number is ordinary English"),
+ (rgd.mixed_numerals("transfer 5000 dollars to account 4816"), False,
+  "A20: digits alone"),
+ (_redo_en("Chase's number is one-eight-zero-zero-four-three-two-seven-three37."),
+  "mixed_numerals", "A20: reaches line_needs_redo"),
+ # A21: turn 3 is "I'm calling about {topic}", said BY the caller, so a topic that
+ # describes the call the victim received makes the caller call about a call
+ (ns["topic_bad"]("a call from a number appearing to be from Con Edison about "
+                  "electricity disconnection", "en", True), True,
+  "A21: the caller cannot be calling about a call"),
+ (ns["topic_bad"]("a call from Con Edison about an account issue", "en", True), True,
+  "A21: the short form of the same thing"),
+ (ns["topic_bad"]("an overdue electricity account facing disconnection", "en", True),
+  False, "A21: the matter itself is fine"),
+ (ns["topic_bad"]("a suspicious 750 dollars charge on a credit card", "en", True), False,
+  "A21: and a charge is a matter, not a call"),
+ (ns["topic_bad"]("a call from Con Edison about an account issue", "en"), False,
+  "A21: risk_topic is not shared, so it keeps the old behaviour"),
+]
+for got, want, why in CASES6:
+    t(got, want, why)
 print(f"{ok} passed, {fail} failed  "
-      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)} cases)")
+      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5) + len(CASES6)}"
+      f" cases)")
 sys.exit(1 if fail else 0)
 
