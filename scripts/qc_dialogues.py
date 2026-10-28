@@ -296,10 +296,16 @@ def check_lang(lang, rows, near_thr):
             notes.append(f"{pid}: BENIGN twin contains an unsafe ask")
         elif LEAK.search(caller_body(b)):
             rep["benign_disowns_ask"] += 1      # good: names the items to refuse them
-        bf = body(f)
-        if not HARD_ASK.search(bf):
+        # These two were a raw regex over the JOINED caller body, which counts a negated
+        # mention as an ask: a fraud branch whose only OTP sentence is "we never ask for
+        # your OTP" was recorded as having asked. Measured on v49+v50, that understated
+        # fraud_no_ask_at_all by more than half - 10 against the 22 the filtered,
+        # per-turn test finds, and the fraud branch reaching an unsafe ask is the whole
+        # reason the pair has a risk node.
+        fct = caller_turns(f)
+        if not any(asks_unsafely(x, HARD_ASK, fraud=True) for x in fct):
             rep["fraud_no_hard_ask"] += 1
-            if not SOFT_ASK.search(bf):
+            if not any(asks_unsafely(x, SOFT_ASK, fraud=True) for x in fct):
                 rep["fraud_no_ask_at_all"] += 1
                 notes.append(f"{pid}: fraud branch reaches NO unsafe ask (hard or soft)")
         # language / entity

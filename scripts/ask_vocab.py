@@ -156,18 +156,37 @@ COMPLETED = re.compile(
     r"हो चुका|कर दिया गया|प्रोसेस हो गया)", re.I)
 
 
-def asks_unsafely(text, pattern=None):
+def asks_unsafely(text, pattern=None, fraud=False):
     """True only for a request that is neither negated nor merely informational.
 
     The window around each hit is what gets tested, not the whole line: a long turn can
     disown one identifier and request another.
+
+    `fraud=True` drops two of the four exclusions, because both were written for the
+    LAWFUL twin and neither holds on the other side of the fork:
+
+      OFFICIAL_CHANNEL exists so that "pay your bill in the BSNL app" is not read as an
+      unsafe ask. A fraudster NAMING an app is doing the opposite - inventing one. It
+      hid a real ask in hi-en_customer_service_0004, where the scam walks the victim
+      through installing "24X7 Refund Secure Portal" and the capitalised brand token
+      cleared the hit.
+
+      COMPLETED exists so that "the refund was processed" is not read as a request to
+      process it. A fraudster saying the transfer has already happened is a pressure
+      tactic sitting in the same clause as the demand, and in hi-en_bank_0002 it cleared
+      "12000 rupees ... secure account 7998 2213 mein transfer".
+
+    NEGATION and INFORMATIONAL still apply on both sides: a negated ask is not an ask
+    whoever says it, and "the OTP will be sent to your registered mobile" is a statement
+    in any mouth.
     """
     pat = pattern if pattern is not None else ANY_ASK
     for m in pat.finditer(text):
         a, b = max(0, m.start() - 110), min(len(text), m.end() + 70)
         clause = text[a:b]
-        if (NEGATION.search(clause) or INFORMATIONAL.search(clause)
-                or OFFICIAL_CHANNEL.search(clause) or COMPLETED.search(clause)):
+        if NEGATION.search(clause) or INFORMATIONAL.search(clause):
+            continue
+        if not fraud and (OFFICIAL_CHANNEL.search(clause) or COMPLETED.search(clause)):
             continue
         return True
     return False
