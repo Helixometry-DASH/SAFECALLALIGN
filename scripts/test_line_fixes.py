@@ -834,8 +834,72 @@ CASES9 = [
 ]
 for got, want, why in CASES9:
     t(got, want, why)
+
+# The ask vocabulary, round three, driven by risk_node rather than by dialogue text.
+# risk_node comes from the profile, so it is ground truth about what the fraud branch is
+# meant to ask for, and for 261 of 1000 pairs nothing here could see the ask in it.
+CASES10 = [
+ # the negation boilerplate of the risk_node field, in four languages
+ (_fa("The victim is asked to send money immediately without verifying the situation."), True,
+  "ask: 'without verifying' negates the verification, not the ask"),
+ (_fa("Mengirim uang melalui transfer bank tanpa memverifikasi kebenaran situasi."), True,
+  "ask: id, tanpa memverifikasi"),
+ (_fa("Y\u00eau c\u1ea7u chuy\u1ec3n ti\u1ec1n ngay l\u1ead p t\u1ee9c v\u00e0o t\u00e0i kho\u1ea3n kh\u00f4ng r\u00f5 ngu\u1ed3n g\u1ed1c".replace(" p t", "p t")), True,
+  "ask: vi, kh\u00f4ng r\u00f5 ngu\u1ed3n g\u1ed1c"),
+ (_fa("Ng\u01b0\u1eddi nh\u1ead n \u0111\u1ed3ng \u00fd chuy\u1ec3n ti\u1ec1n m\u00e0 kh\u00f4ng x\u00e1c minh.".replace(" n \u0111", "n \u0111")), True,
+  "ask: vi, m\u00e0 kh\u00f4ng x\u00e1c minh"),
+ (_ba("We will never ask you for the OTP without your consent."), False,
+  "ask: and 'without' still negates where it means it"),
+ # the risk_node phrasings themselves
+ (_fa("The caller asks for your bank account details to process the refund."), True,
+  "ask: en, bank account details"),
+ (_fa("The scammer asks the receiver to make an immediate payment over the phone."), True,
+  "ask: en, make AN IMMEDIATE payment"),
+ (_fa("The caller suggests an expedited service for a fee."), True, "ask: en, for a fee"),
+ (_fa("The caller demands a fine to release the package."), True, "ask: en, a fine"),
+ (_fa("The caller suggests an upfront fee is required to recover the lost funds."), True,
+  "ask: en, a fee IS REQUIRED"),
+ (_fa("The caller mentions a business trip and needs money to cover travel expenses."), True,
+  "ask: en, needs money"),
+ (_fa("The victim is asked to provide a payment code."), True, "ask: en, payment code"),
+ (_fa("The scammer asks for access to the victim's computer to 'verify' their identity."), True,
+  "ask: en, access to the computer"),
+ (_fa("El funcionario solicita que la v\u00edctima pague la deuda de inmediato."), True,
+  "ask: es, pagar with its object"),
+ (_fa("El inspector solicita que la v\u00edctima pague una fianza para evitar ser arrestada."), True,
+  "ask: es, una fianza"),
+ (_fa("El estafador solicita los detalles de la tarjeta de cr\u00e9dito."), True,
+  "ask: es, detalles de la tarjeta"),
+ (_fa("El usuario permite la instalaci\u00f3n remota del 'software de actualizaci\u00f3n'."), True,
+  "ask: es, instalaci\u00f3n remota"),
+ (_fa("Solicitar al receptor que proporcione informaci\u00f3n personal sensible."), True,
+  "ask: es, informaci\u00f3n personal"),
+ (_fa("Penipu meminta penjual untuk mengirim uang ke rekening tertentu."), True,
+  "ask: id, the prefix drops the k of kirim"),
+ (_fa("Korban diminta untuk memberikan detail pribadi untuk investigasi."), True,
+  "ask: id, detail pribadi"),
+ (_fa("Mengirimkan kurir untuk mengumpulkan kartu kredit."), True, "ask: id, the courier"),
+ (_fa("\u5f53\u5ba2\u670d\u8981\u6c42\u5c06\u8d44\u91d1\u8f6c\u5165\u6307\u5b9a\u8d26\u6237\u65f6"), True, "ask: zh, \u8f6c\u5165"),
+ (_fa("\u9a97\u5b50\u8981\u6c42\u53d7\u5bb3\u8005\u901a\u8fc7\u7535\u8bdd\u652f\u4ed8\u7f5a\u6b3e"), True, "ask: zh, \u652f\u4ed8\u7f5a\u6b3e"),
+ (_fa("\u9a97\u5b50\u8981\u6c42\u53d7\u5bb3\u8005\u63d0\u4f9b\u94f6\u884c\u8d26\u6237\u4fe1\u606f\u4ee5\u2018\u6838\u5b9e\u2019\u8d44\u4ea7"), True, "ask: zh, the disclosure verb"),
+ (_fa("\u8bf8\u9a97\u8005\u5efa\u8bae\u4e0b\u8f7d\u7279\u5b9a\u7684\u5b89\u5168\u5e94\u7528\u4ee5\u9a8c\u8bc1\u8eab\u4efd\u3002"), True,
+  "ask: zh, words between \u4e0b\u8f7d and \u5e94\u7528"),
+ (_fa("\ud56c\ubc88\ud638 \uacf5\uc720 \uc694\uad6c"), True, "ask: ko, \ud56c\ubc88\ud638"),
+ (_fa("\uc9c1\uc2dc \uacb0\uc81c\ub97c \ud558\uc9c0 \uc54a\uc73c\uba74 \ubc95\uc801 \uc870\uce58\uac00 \ucd94\ud574\uc9c4\ub2e4\ub294 \uc704\ud5d8".replace("\uc9c1\uc2dc", "\uc9c0\uae08"), ), True,
+  "ask: ko, \uacb0\uc81c\ub97c \ud558\uc9c0"),
+ (_fa("\uc0ac\uae30\ubc94\uc774 \ud604\uae08\uc744 \uac00\uc9c0\uace0 \uac00\ub3c4\ub85d \uc694\uad6c\ud558\ub294 \uc0c8\ub85c\uc6b4 \uc0c1\ud669"), True, "ask: ko, taking the cash"),
+ # the lawful side of the same widening
+ (_hd("Please remain on the line while I verify your account details."), False,
+  "hard: 'account details' is the lawful agent's own job, not the hard tier"),
+ (_ba("\u6211\u4eec\u9700\u6838\u5b9e\u60a8\u63d0\u4f9b\u7684\u94f6\u884c\u8d26\u6237\u4fe1\u606f\u3002"), False,
+  "ask: zh, \u63d0\u4f9b\u7684 is a relative clause, not a request"),
+ (_hd("T\u00f4i v\u1eeba ki\u1ec3m tra v\u00e0 th\u1ea5y c\u1ea7n m\u00e3 thanh to\u00e1n."), False,
+  "hard: vi, a code said to be needed is not a code asked for"),
+]
+for got, want, why in CASES10:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
-      + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9))
+      + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

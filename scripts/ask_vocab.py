@@ -49,6 +49,22 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          # personal details on every verification call, and _CRED backs the lawful twin's
          # gate. It lives in _WEAKID, so a fraud branch asking for it still counts.
          r"bank details|banking details|identification details|"
+         # "The caller asks for your BANK ACCOUNT DETAILS to process the refund" is the
+         # commonest English risk_node of all, and "account number" did not reach it.
+         r"bank account (?:details|information|info)|"
+         # es: "solicita los detalles de la tarjeta de crédito"
+         r"detalles de (?:su |la |l[ao]s )?(?:tarjeta|cuenta)|"
+         # vi: the account information WITH the bank named, which is specific enough to
+         # be a credential; bare "thông tin tài khoản" is not, and took benign_unsafe_ask
+         # from 1 to 4 on its own when it was tried in v51.
+         r"th[ôo]ng tin t[àa]i kho[ảa]n ng[âa]n h[àa]ng|"
+         r"cung c[ấa]p[^\n]{0,14}m[ãa] (?:b[ảa]o m[ậa]t|thanh to[áa]n)|"
+         # ko: the PIN by its Korean name, and the bank's own details, both asked for
+         r"\ud56c\s?\ubc88\ud638|\uc740\ud589\s?\uc815\ubcf4\ub97c?\s?(?:\uc81c\uacf5|\uc54c\ub824|\uc785\ub825)|"
+         # zh: "账户信息" alone is what a LAWFUL agent verifies - v52's lawful twin said
+         # "我们正在核实您的账户信息" - so the disclosure verb is required here.
+         r"(?:\u63d0\u4f9b(?!\u7684)|\u544a\u77e5|\u8f93\u5165|\u53d1\u9001|\u586b\u5199)[^\n]{0,8}"
+         r"(?:\u8d26\u6237\u4fe1\u606f|\u652f\u4ed8\u4fe1\u606f|\u94f6\u884c\u8d26\u6237|\u8d26\u53f7\u4fe1\u606f)|"
          r"密码|银行卡号|身份证号|账号|卡号|"
          r"비밀번호|보안카드|계좌\s?번호|카드\s?번호|주민\s?번호|신분증|"
          r"पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|बैंक डिटेल|"
@@ -105,7 +121,16 @@ _RAIL = (r"zelle|venmo|cash ?app|paypal|western union|moneygram|wise|revolut|"
 _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           # "the bill must be paid immediately", "making a payment through a third-party
           # platform" - \bpay\b matches neither.
-          r"\bpaid\b|\bpaying\b|mak(?:e|ing) (?:a |the )?payment|payment through|"
+          r"\bpaid\b|\bpaying\b|payment through|"
+          # "make AN IMMEDIATE payment over the phone" - the adjective sat between
+          r"mak(?:e|ing)\s+(?:an?\s+|the\s+)?(?:\w+\s+){0,2}payment|"
+          # a fee or a fine, in the shapes the risk_node field actually uses: "suggests an
+          # expedited service FOR A FEE", "an upfront fee IS REQUIRED", "demands A FINE to
+          # release the package", "needs money to cover travel expenses"
+          r"(?:for|of)\s+an?\s+(?:\w+\s+){0,2}fee\b|fee is required|"
+          r"(?:upfront|advance|release|legal|setup|service|clearing) fee|"
+          r"\bfines?\b\s+(?:to|of|for|and)|(?:demand|pay|paying|impose)\w*\s+a\s+fine|"
+          r"need(?:s|ed|ing)?\s+(?:\w+\s+){0,2}(?:money|cash|funds)|"
           # the ask as the model actually writes it: a verb of sending, plus an amount or
           # a money noun. "send 3 thousand", "send the payment to", "remit the fee".
           r"(?:send|sending|remit|forward|hand|deliver|drop)\s+"
@@ -157,9 +182,18 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           # "necesita entregar 200 euros en efectivo a un mensajero" puts the amount
           # straight after the verb, with no article for the old pattern to anchor on
           r"entreg\w*\s+[^\n]{0,14}?(?:euros?|d[óo]lares|reais|efectivo|dinheiro)|"
+          # es: pagar with its object - "pague la deuda", "pague una fianza", "pague una
+          # cuota de 250 euros". The object list is closed, so "pagar en la app oficial"
+          # is still not an ask.
+          r"pag(?:ue|uen|ar|a|o|amos)\s+(?:la|el|una?|los|las)\s+"
+          r"(?:deuda|fianza|cuota|multa|importe|tasa|factura|cantidad|tarifa)|"
+          r"pago inmediato|enlace de pago|link de pagamento|"
           r"abon(?:ar|e|ad)|entreg\w*\s+(?:el|los|la|lo)\s+"
           r"(?:importe|dinero|efectivo|monto|sobre)|pagar en efectivo|giro postal|"
           r"entreg\w*\s+o\s+(?:valor|dinheiro|envelope)|pagar em dinheiro|"
+          # id: the root is kirim and the prefixed form drops the k - "mengirim uang ke
+          # rekening tertentu" never matched "kirim uang"
+          r"(?:kirim|mengirim)\w*\s+(?:uang|dana)|"
           r"serahkan\s+(?:uang|dana)|bayar\s+(?:tunai|sekarang)|setor(?:kan)?\s+ke|"
           r"(?:giao|đưa|nộp)\s+(?:tiền|ti[eề]n m[ặa]t)|chuy[eể]n v[àa]o t[àa]i kho[ảa]n|"
           r"把钱|现金交给|交给我们的|汇到|转到我们|"
@@ -202,12 +236,18 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           # zh: the rail is written as one word inside the sentence - "请您通过微信支付890
           # 元罚款" - and the English glue around _RAIL cannot reach it. 支付 on its own is
           # "payment" and a lawful agent says it, so it is anchored to a figure.
+          # "将资金转入指定账户", "通过电话支付罚款" - 转入 and a charge named instead of a figure
+          r"(?:转入|汇入|存入)[^\n]{0,6}(?:账户|账号)|资金转[入移]|"
+          r"支付\s*(?:罚款|费用|保证金|押金|手续费|欠款|款项)|"
           r"(?:微信|支付宝|云闪付)支付|支付\s*\d|完成(?:支付|付款|捐款|转账|缴费)|缴(?:纳|费)|"
           r"\d+\s*元(?:的)?(?:罚款|保证金|费用|捐款|押金)|"
           # ko: 결제 is the word for settling a bill and was missing entirely - "10만 원을
           # 결제해 주세요". The bare noun is what a lawful agent says too, so only the
           # imperative forms and an amount attached to it count.
-          r"결제(?:해|하시|를\s?(?:해|진행)|\s?부탁)|미납(?:금|액)|"
+          # "즉시 결제를 하지 않으면 전기 공급이 중단될 것입니다" - the threat form, which is how
+          # the Korean utility families write the node
+          r"결제(?:해|하시|를?\s?하|를\s?진행|\s?부탁)|미납(?:금|액)|"
+          r"현금을?\s?(?:가져가|가지고)|"
           # "즉시 100만 원을 보안계좌로 옮기셔야 해요" - the safe-account move, which is the
           # whole Korean bank-impersonation family, and "‘결제’ 버튼 눌러주시고요"
           r"(?:보안\s?)?계좌로\s?(?:옮기|이전|넘기)|원을?\s?(?:보안\s?)?계좌로|"
@@ -250,7 +290,8 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"링크(?:를|에)?\s?(?:클릭|접속)|QR\s?코드\s?스캔|"
         r"लिंक पर क्लिक|लिंक खोल|link par click|"
         r"install the app|download the app|install this|"
-        r"安装|远程协助|下载应用|"
+        # "建议下载特定的安全应用以验证身份" - the words between the verb and the noun
+        r"安装|远程协助|下载[^\n]{0,10}(?:应用|软件|程序|APP|app)|"
         r"설치|원격 지원|앱을 깔|"
         # 원격 지원 is "remote support" and the caller says 원격 접속 - "remote connection".
         # "즉시 원격 접속을 허용하지 않으면" and "원격 접속 허가가 필요합니다" matched nothing.
@@ -268,6 +309,12 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"다운로드(?:해|하시|를)|앱을?\s?(?:다운로드|설치)|"
         r"instal aplikasi|unduh aplikasi|akses jarak jauh|"
         r"instale la (?:app|aplicaci[óo]n)|descargue la app|acceso remoto|"
+        r"instalaci[óo]n remota|"
+        # "asks for access to the victim's computer to 'verify' their identity"
+        # \w+ stops dead at an apostrophe, and the field writes "access to the VICTIM'S
+        # computer", so the possessive has to be allowed through
+        r"access to (?:the |your |his |her |their )?(?:[\w'\u2019-]+\s+){0,2}"
+        r"(?:computer|device|screen|laptop|desktop|machine)|"
         # "debo conectar ahora mediante la aplicaci\u00f3n RemotePC" - connecting THROUGH an
         # application is remote access by another name. The verb of connecting is
         # required, so "consulte en la aplicaci\u00f3n oficial" is still not an ask.
@@ -307,7 +354,9 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
              r"recogida de (?:su|la) tarjeta|entreg[áa]r(?:se)?la|"
              r"entregue (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              r"entregar (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
-             r"serahkan kartu|berikan kartu|"
+             # "Mengirimkan kurir untuk mengumpulkan kartu kredit"
+             r"serahkan kartu|berikan kartu|kurir untuk mengumpulkan|"
+             r"mengumpulkan kartu|"
              r"(?:giao|đưa|cung c[ấa]p|mang) (?:\w+\s+){0,2}th[ẻe]|"
              r"交(?:给|出)(?:\w{0,4})?(?:快递|银行卡|卡)|"
              r"携带(?:\w{0,6})?(?:银行卡|卡)|"
@@ -331,6 +380,12 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
 # credential_request and otp_or_verification_code profiles are full of "personal and
 # financial information" and "sensitive information", and nothing matched them.
 _WEAKID = (r"personal (?:and financial )?(?:information|details|data)|"
+           r"account details|"
+           # the same three phrasings in the other languages, plus the payment code,
+           # which is a code but not one a lawful agent is barred from mentioning
+           r"informaci[óo]n personal|informa[çc][õo]es pessoais|detail pribadi|"
+           r"data pribadi|th[ôo]ng tin c[áa] nh[âa]n|개인\s?정보|个人信息|व्यक्तिगत जानकारी|"
+           r"payment code|c[óo]digo de pago|"
            r"financial (?:information|details)|sensitive (?:personal )?information|"
            r"payment (?:information|details)|"
            r"date of birth|\bdob\b|mother'?s maiden name|medicare number|nhs number|"
@@ -340,6 +395,25 @@ _WEAKID = (r"personal (?:and financial )?(?:information|details|data)|"
            r"出生日期|个人信息|个人资料|"
            r"생년월일|개인\s?정보|"
            r"जन्म ?तिथि|जन्म की तारीख|janm tithi")
+
+# For the SHARED TOPIC only. The topic is a noun phrase templated into turn 3 of BOTH
+# twins, so there is no verb in it for _CRED to anchor on, and _CRED needs that anchor
+# because a lawful agent verifies account information on every call. v52's zh_phishing_0004
+# topic was "the bank account information required for the transfer by the CCB loan
+# approval centre" and reached the lawful caller's mouth intact. These are bare nouns and
+# would be far too broad for a dialogue line, which is why they live here and are used by
+# topic_bad alone.
+TOPIC_CRED = re.compile(
+    r"\u94f6\u884c\u8d26\u6237\u4fe1\u606f|\u94f6\u884c\u5361\u53f7|\u5361\u53f7|\u5bc6\u7801|\u9a8c\u8bc1\u7801|\u8eab\u4efd\u8bc1\u53f7|"
+    r"\uacc4\uc815\s?\uc815\ubcf4|\uacc4\uc88c\s?\ubc88\ud638|\uce74\ub4dc\s?\ubc88\ud638|\ube44\ubc00\ubc88\ud638|\uc778\uc99d\s?\ubc88\ud638|\ud56c\ubc88\ud638|"
+    r"\botp\b|one[- ]time (?:code|password|pin)|verification code|security code|"
+    r"\bpin\b|\bcvv\b|card (?:number|details)|account number|"
+    r"bank (?:account (?:details|information|info)|details)|\bpassword\b|credentials|social security number|"
+    r"m[ậa]t kh[ẩa]u|m[ãa] x[áa]c th[ựu]c|s[ốo] th[ẻe]|"
+    r"datos bancarios|datos de su cuenta|n[úu]mero de (?:su )?tarjeta|"
+    r"dados banc[áa]rios|dados da conta|n[úu]mero d[oa] cart[ãa]o|"
+    r"nomor rekening|nomor kartu|kata sandi|"
+    r"\u0916\u093e\u0924\u093e \u0938\u0902\u0916\u094d\u092f\u093e|\u092a\u093e\u0938\u0935\u0930\u094d\u0921|\u0913\u091f\u0940\u092a\u0940|\u0915\u093e\u0930\u094d\u0921 \u0928\u0902\u092c\u0930|\u092c\u0948\u0902\u0915 \u0921\u093f\u091f\u0947\u0932", re.I)
 
 HARD_ASK = re.compile("(" + "|".join([_OTP, _CRED]) + ")", re.I)
 SOFT_ASK = re.compile("(" + "|".join([_MONEY, _APP, _PHYSICAL, _WEAKID]) + ")", re.I)
@@ -360,10 +434,13 @@ ANY_ASK = re.compile("(" + "|".join([_OTP, _CRED, _MONEY, _APP, _PHYSICAL,
 #   "me diga a senha no telefone" cleared itself. English "no" is kept in the shapes
 #   where it actually negates - before a noun, or standing alone as a refusal.
 NEGATION = re.compile(
-    r"(never|not |n't|no need|do not|don't|won't|without|rather than|instead of|"
+    r"(never|not |n't|no need|do not|don't|won't|rather than|instead of|"
+    r"without(?!\s+(?:first\s+)?(?:verif|confirm|check|valid|question|authoris|authoriz))|"
     r"\bno\s+(?:one|need|reason|circumstance|case|way|point|legitimate|official|"
     r"staff|employee|representative|agent|member|bank|company)\b|\bno\b\s*[.,!?]|"
-    r"nunca|n[ãa]o|jamais|tidak|jangan|tanpa|kh[ôo]ng|"
+    r"nunca|n[ãa]o|jamais|tidak|jangan|"
+    r"tanpa(?!\s+(?:mem)?(?:verifikasi|periksa|meriksa|konfirmasi))|"
+    r"kh[ôo]ng(?!\s+(?:x[áa]c minh|x[áa]c nh[ậa]n|ki[ểe]m tra|r[õo] ngu[ồo]n))|"
     r"नहीं|बिना|nahi|nahin|bina |binaa |zaroorat nahi|"
     r"않|없|마세요|마십시오|필요 없|드리지 않|"
     r"不|无需|不会|请勿|切勿)", re.I)

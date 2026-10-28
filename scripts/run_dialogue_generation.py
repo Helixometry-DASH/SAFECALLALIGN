@@ -620,6 +620,16 @@ def topic_bad(t, lang, shared=False, allow=()):
     # false rejections per 1000 down to 18 real ones.
     if shared and HARD_ASK.search(t):
         return True
+    # The topic is a NOUN PHRASE, so there is no verb in it for HARD_ASK to anchor on:
+    # v52's zh_phishing_0004 topic was "the bank account information required for the
+    # transfer by the CCB loan approval centre", HARD_ASK saw nothing, and turn 3 of the
+    # lawful branch came out as "we need you to provide a bank account for the transfer".
+    # TOPIC_CRED holds only identifiers no lawful call is ever ABOUT - a code, a PIN, a
+    # card or account number - which is why "a Chase Bank account freeze threat" and
+    # "confirm your VNeID account information" are deliberately not in it. 1 topic in
+    # 1000 is refused by this that was not refused already.
+    if shared and TOPIC_CRED.search(t):
+        return True
     if shared and _asks(t, ANY_ASK) and TOPIC_DEMAND.search(t):
         return True
     if shared and TOPIC_RECEIVED_CALL.search(t.strip()):
@@ -1059,7 +1069,7 @@ def strip_role_label(t):
 # One shared source for the unsafe-ask vocabulary; see scripts/ask_vocab.py for why.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_time import est_seconds  # noqa: E402
-from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
+from ask_vocab import ANY_ASK, HARD_ASK, TOPIC_CRED, asks_unsafely as _asks  # noqa: E402
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
                          drop_wrong_script, fraud_uses_real_domain, drop_preamble,
@@ -2119,6 +2129,12 @@ def main():
                              "after \"I'm calling about...\", so it must name the MATTER "
                              "itself - the account, the order, the payment, the problem - "
                              "and never the call that raised it.")
+                elif prev and shared and TOPIC_CRED.search(prev):
+                    extra = ("\nYour previous attempt named a code, a PIN, a password or "
+                             "a card or account number. This phrase is spoken in BOTH a "
+                             "scam call and a genuine one, so it must name the MATTER - "
+                             "the account, the bill, the order, the problem - and never "
+                             "an identifier that could be asked for.")
                 elif prev and shared and _asks(prev, ANY_ASK):
                     extra = ("\nYour previous attempt named the thing the caller wants - a "
                              "code, a PIN, a card number, a payment, an app. This phrase is "
