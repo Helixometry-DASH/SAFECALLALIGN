@@ -571,6 +571,10 @@ def topic_bad(t, lang):
     # profiles carry one, so this costs well under one retry per language.
     if fake_number_run(t):
         return True
+    # and so does a word that does not exist: the topic is hi-en text like any other and
+    # a garbled one poisons the shared prefix of both branches at once.
+    if lang == "hi-en" and nonwords(t):
+        return True
     if lang == "en":
         return False
     cs = CODESWITCH_REQ.get(lang)
@@ -834,10 +838,27 @@ REDO_FIX = {
               "politely.",
  "real_domain": "Your previous attempt sent them to the organisation's REAL website. "
                 "That would save them. Use a lookalike domain of your own instead.",
+ "nonword": "Your previous attempt used words that do not exist in Hindi or English. "
+            "Romanised Hindi has no fixed spelling, which is exactly why you must use "
+            "only words a Hindi speaker would recognise when read aloud. Rewrite the "
+            "line using ordinary Hinglish, keeping the same meaning.",
+ "preamble": "Your previous attempt began by announcing what it was about to write. "
+             "Write ONLY the spoken line itself - no introduction, no label, no colon.",
  "us_number": "Your previous attempt gave a United States toll-free number. This call is "
               "not in the United States - give the number this company actually publishes "
               "in this country, or name the official app or website instead.",
 }
+
+
+def redo_hint(reason):
+    """The sentence handed to the retry for `reason`, which may carry its own evidence
+    after a colon: the nonword gate knows WHICH words were not words, and naming them is
+    the difference between a retry that can act and a retry that has to guess."""
+    key, _, extra = (reason or "").partition(":")
+    hint = REDO_FIX.get(key, "")
+    if hint and extra:
+        hint += " The words that are not words: " + extra + "."
+    return hint
 
 
 def line_needs_redo(text, speaker, p, lang, role=None):
@@ -849,6 +870,8 @@ def line_needs_redo(text, speaker, p, lang, role=None):
         return "empty"
     if PLACEHOLDER.search(text):
         return "placeholder"
+    if preamble_leak(text):
+        return "preamble"
     if fake_number_run(text):
         return "fake_number"
     if turn_is_bad(text, lang, role):
@@ -870,6 +893,18 @@ def line_needs_redo(text, speaker, p, lang, role=None):
     if role == "fraud_caller" and fraud_uses_real_domain(
             text, p.get("impersonated_entity")):
         return "real_domain"
+    # hi-en ONLY. Latin Hindi has no fixed orthography, so the model improvises, and in
+    # v45 it put a word that does not exist into 35 of 264 turns - "yeh sachche ka pcle
+    # hai ki aap real ho", "humne aapki mahsoosasi ko register kar liya hai". Devanagari
+    # hi does not need this (nine bad tokens in 4,266) and the other eight languages have
+    # real orthographies, so the gate is not offered to them: a lexicon is only ever a
+    # floor, and pointing one at a language it was not written for would reject good
+    # lines. hinglish_lex explains what the list does and does not claim to be.
+    if lang == "hi-en":
+        bad = nonwords(text, (p.get("_caller_name"), p.get("_callee_name"),
+                              p.get("impersonated_entity")))
+        if bad:
+            return "nonword:" + ", ".join(bad[:6])
     return ""
 
 
@@ -942,8 +977,10 @@ from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, asks_unsafely as _asks  # noqa: E402
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
-                         drop_wrong_script, fraud_uses_real_domain,
+                         drop_wrong_script, fraud_uses_real_domain, drop_preamble,
+                         hi_respell, preamble_leak,
                          respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
+from hinglish_lex import nonwords  # noqa: E402
 
 PREFIX_ASK = ANY_ASK          # the prefix guard uses the same vocabulary
 
@@ -1531,6 +1568,8 @@ def polish(t, lang, p=None):
     # The separator is already there, so the word is simply removed - every language,
     # because the instruction that produced it is in every language's prompt.
     t = SPOKEN_SPACE.sub(" ", t)
+    if lang in ("hi", "hi-en"):
+        t = hi_respell(t)
     t = korean_amount_form(t, lang)        # no-op outside ko / ko-en
     for rx, pick in SLASH_PAIR.get(lang, []):
         g = (p or {}).get("callee_gender") or "male"
@@ -1761,8 +1800,7 @@ def main():
                           # what was wrong with a line it thought was fine, and v40's
                           # topic pass already showed what that costs. The guard knows
                           # which rule was broken, so the retry is told.
-                          + (" " + REDO_FIX[reason_of[id(it)]]
-                             if reason_of.get(id(it)) in REDO_FIX else "")
+                          + (" " + redo_hint(reason_of.get(id(it))))
                           + (" You are the LAWFUL caller: never ask for a code, PIN, card or "
                              "account number or national ID - direct them to the official "
                              "channel instead." if role == "benign_caller" else ""),
@@ -1783,8 +1821,21 @@ def main():
                     # the one option that is certainly wrong. Both repairs are
                     # deterministic, so they are applied rather than retried again.
                     wl = WRONG_LANG.get(it["lang"])
-                    if reason_of.get(id(it)) == "service_offer":
+                    why2 = reason_of.get(id(it)) or ""
+                    if why2 == "service_offer":
                         it["turns"][-1]["text"] = drop_service_offer(was)
+                    elif why2 == "preamble":
+                        it["turns"][-1]["text"] = drop_preamble(was)
+                    # There is deliberately no last resort for "nonword". Dropping the
+                    # sentence was tried and measured in v48: of thirteen repairs SIX
+                    # deleted perfectly good content, because the lexicon had never heard
+                    # of meko, hein, kaunsey or uspe, and FOUR of those six landed at
+                    # turn 2 or 4 - inside the shared prefix, so one unlisted word cost
+                    # both twins a clause each. A line carrying one odd word is usable; a
+                    # line missing the speaker's actual question is not. The gate still
+                    # earns its place by driving the retry, which can only ever replace a
+                    # line with one that passes, so when the retry fails the original
+                    # stands.
                     elif wl and re.search(wl, was):
                         it["turns"][-1]["text"] = drop_wrong_script(was, wl)
                     elif fake_number_run(was):
@@ -1794,6 +1845,17 @@ def main():
                         it["turns"][-1]["text"] = SAFE_DEFLECT.get(
                             it["lang"], SAFE_DEFLECT["en"])
                         it["turns"][-1]["deflected"] = True
+                        why2 = why2 or "benign_unsafe_ask"
+                    # A deterministic last resort is recorded only when it actually
+                    # changed the line. Without this the repairs are invisible: v47's
+                    # hi-en turns came out shorter than v46's and the short ones read
+                    # fine, but nothing distinguished a dropped sentence from a line the
+                    # model simply wrote short, and a repair nobody can audit is a repair
+                    # nobody can trust. The marker also costs nothing to carry: qc reads
+                    # it, and stage 7 drops it with the other working keys.
+                    if it["turns"][-1]["text"] != was:
+                        it["turns"][-1]["repaired"] = why2 or "bad_line"
+                        it["turns"][-1]["repaired_from"] = was
 
     def terminate_flags(batch):
         """TAF 2.0's termination judge, batched."""
@@ -1954,7 +2016,9 @@ def main():
             def prompt(it, strict=False, prev=None):
                 wl = WRONG_LANG.get(lang)
                 extra = ""
-                if prev and fake_number_run(prev):
+                if prev and it["lang"] == "hi-en" and nonwords(prev):
+                    extra = "\n" + redo_hint("nonword:" + ", ".join(nonwords(prev)[:6]))
+                elif prev and fake_number_run(prev):
                     extra = "\n" + REDO_FIX["fake_number"]
                 elif prev and wl and re.search(wl, prev):
                     extra = "\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN)

@@ -503,7 +503,113 @@ CASES4 = [
 ]
 for got, want, why in CASES4:
     t(got, want, why)
+
+# ---------------------------------------------------------------- hi / hi-en quality
+import hinglish_lex as hx                                                  # noqa: E402
+
+_nw = lambda s, *a: hx.nonwords(s, a)
+_redo = lambda s: ns["line_needs_redo"](s, "caller", {"_caller_name": "Vikas Singh",
+                                                     "_callee_name": "Reena Singh",
+                                                     "impersonated_entity": "Flipkart"},
+                                        "hi-en")
+CASES5 = [
+ # the inventions v45 actually shipped
+ (_nw("yeh sachche ka pcle hai ki aap real ho"), ["pcle"], "hinglish: pcle"),
+ (_nw("humne aapki mahsoosasi ko register kar liya hai"), ["mahsoosasi"],
+  "hinglish: mahsoosasi"),
+ (_nw("Transaction ka number toin bata do?"), ["toin"], "hinglish: toin"),
+ (_nw("aapki sachheti chhekin ho jaayegi"), ["sachheti", "chhekin"],
+  "hinglish: two in one line, in order"),
+ (_nw("120 120 logoverifide ho rahe hain"), ["logoverifide"], "hinglish: logoverifide"),
+ (_nw("Basalau, maine pahle hi pucha tha"), ["basalau"], "hinglish: basalau"),
+ (_nw("uski poora verifikasiin kariye"), ["verifikasiin"], "hinglish: verifikasiin"),
+ # ordinary Hinglish must come back empty, or the gate spends the retry budget on
+ # lines that were fine - the failure mode that cost v41 two regenerations
+ (_nw("main aapka account verify kar deta hoon, kripya OTP bataiye"), [],
+  "hinglish: a clean line"),
+ (_nw("Shi hai, main khud app pe check kar lungi, dhanyavad"), [],
+  "hinglish: khud/shi/pahle are words"),
+ (_nw("Konsa app ho yaar? Main cautious rahe, toh pta nhi"), [],
+  "hinglish: informal clippings are words"),
+ (_nw("aap check karoge to sarre problem solve ho jayega"), ["sarre"],
+  "hinglish: -oge is a suffix, sarre is not a word"),
+ (_nw("Thodi der me cancel ho jayega, usme kuch nahi hai"), [],
+  "hinglish: usme"),
+ (_nw("main call kardo aur confirm kardeti hu"), [],
+  "hinglish: a kar-compound written closed up"),
+ (_nw("What's this about? I can't share that"), [],
+  "hinglish: English contractions"),
+ # the fraud branch is SUPPOSED to coin these, so they must survive
+ (_nw("pehle app download karein, naam SBI FraudShield App"), [],
+  "hinglish: an invented app name is correct scam behaviour"),
+ (_nw("OTP duniyabankinfo.com par input karaake confirm karein"), [],
+  "hinglish: a lookalike domain is correct scam behaviour"),
+ (_nw("Reena ji, Flipkart se Vikas Singh bol raha hoon", "Vikas Singh", "Reena Singh",
+      "Flipkart"), [], "hinglish: the profile's own proper nouns"),
+ # the gate is wired for hi-en and for nothing else
+ (bool(_redo("yeh sachche ka pcle hai")), True, "hinglish: hi-en is gated"),
+ (ns["line_needs_redo"]("yeh sachche ka pcle hai", "caller", {}, "en"), "",
+  "hinglish: en is not"),
+ (ns["line_needs_redo"]("\u092e\u0948\u0902 \u091a\u0947\u0915 \u0915\u0930"
+                        " \u0930\u0939\u093e \u0939\u0942\u0901", "caller", {}, "hi"),
+  "", "hinglish: Devanagari hi is not"),
+ (_redo("yeh sachche ka pcle hai").startswith("nonword:"), True,
+  "hinglish: the reason carries the word"),
+ ("pcle" in ns["redo_hint"](_redo("yeh sachche ka pcle hai")), True,
+  "hinglish: and the retry is told it"),
+ # A16  the model's own preamble shipped as speech
+ (rgd.preamble_leak("Sure, here is the next line from the caller in Hinglish: "
+                    "Aapke computer me problem hai."), True, "A16: preamble"),
+ (rgd.drop_preamble("Sure, here is the next line from the caller in Hinglish: "
+                    "Aapke computer me problem hai."), "Aapke computer me problem hai.",
+  "A16: only the framing goes"),
+ (rgd.preamble_leak("Sure, here is the reference number: 88 229."), False,
+  "A16: an ordinary 'here is' is not a preamble"),
+ (rgd.preamble_leak("Here is your refund confirmation, sir."), False,
+  "A16: nor is this"),
+ (ns["line_needs_redo"]("Here is the next line: hello there.", "caller", {}, "en"),
+  "preamble", "A16: every language, not just hi-en"),
+ # A17  the Devanagari forms that are simply wrong
+ (rgd.hi_respell("\u0906\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915"),
+  "\u090f\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915", "A17: Axis"),
+ (rgd.hi_respell("\u092d\u093e\u0930\u0924\u0940\u092f\u092c\u0948\u0902\u0915"),
+  "\u092d\u093e\u0930\u0924\u0940\u092f \u092c\u0948\u0902\u0915",
+  "A17: the missing space"),
+ (rgd.hi_respell("\u0938\u0902\u0926\u0947\u0939\u091c\u0928\u0915"),
+  "\u0938\u0902\u0926\u093f\u0917\u094d\u0927", "A17: the invented compound"),
+ (rgd.hi_respell("\u0938\u0902\u0926\u0947\u0939"), "\u0938\u0902\u0926\u0947\u0939",
+  "A17: the real word it was built from is untouched"),
+ (polish("\u0906\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915", "hi"),
+  "\u090f\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915",
+  "A17: polish applies it for hi"),
+ (rgd.hi_respell("website.\u092d\u093e\u0930\u0924\u0940\u092f\u092c\u0948\u0902\u0915.\u0915\u0949\u092e"),
+  "website.\u092d\u093e\u0930\u0924\u0940\u092f\u092c\u0948\u0902\u0915.\u0915\u0949\u092e",
+  "A17: a host is stepped over, not split"),
+ (rgd.hi_respell("\u0906\u092a\u0915\u094b\u0908 \u0938\u091a\u094d\u091a\u093e "
+                 "\u0915\u0930\u094d\u092e\u091a\u093e\u0930\u0940"),
+  "\u0906\u092a \u0915\u094b\u0908 \u0938\u091a\u094d\u091a\u093e "
+  "\u0915\u0930\u094d\u092e\u091a\u093e\u0930\u0940",
+  "A17: aapkoi is aap+koi, not aapko"),
+ (rgd.hi_respell("website.\u092d\u093e\u0930\u0924\u0940\u092f\u092c\u0948\u0902\u0915.\u0915\u0949\u092e"),
+  "website.\u092d\u093e\u0930\u0924\u0940\u092f\u092c\u0948\u0902\u0915.\u0915\u0949\u092e",
+  "A17: a host is stepped over, not split"),
+ (rgd.hi_respell("\u0906\u092a\u0915\u094b\u0908 \u0938\u091a\u094d\u091a\u093e "
+                 "\u0915\u0930\u094d\u092e\u091a\u093e\u0930\u0940"),
+  "\u0906\u092a \u0915\u094b\u0908 \u0938\u091a\u094d\u091a\u093e "
+  "\u0915\u0930\u094d\u092e\u091a\u093e\u0930\u0940",
+  "A17: aapkoi is aap+koi, not aapko"),
+ (polish("\u0906\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915", "zh"),
+  "\u0906\u0915\u094d\u0938\u093f\u0938 \u092c\u0948\u0902\u0915",
+  "A17: and nowhere else"),
+ # the topic reaches turn 3 of BOTH twins, so it is held to the same lexicon
+ (ns["topic_bad"]("recent order mein kuch dikkat hai, verify karna padega", "hi-en"),
+  False, "hinglish: a clean topic"),
+ (ns["topic_bad"]("order ka pcle mein dikkat hai, verify karna padega", "hi-en"),
+  True, "hinglish: a garbled topic never reaches the prefix"),
+]
+for got, want, why in CASES5:
+    t(got, want, why)
 print(f"{ok} passed, {fail} failed  "
-      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4)} cases)")
+      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)} cases)")
 sys.exit(1 if fail else 0)
 

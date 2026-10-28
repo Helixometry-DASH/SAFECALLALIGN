@@ -252,9 +252,100 @@ def _slug(s):
     return re.sub(r"[^a-z0-9]", "", (s or "").split("(")[0].lower())
 
 
+# A brand's own site does not live on one of these. v46's hi-en_bank_0004 sent the victim
+# to "bankofbaroda.info", which is a LOOKALIKE - the real bank is bankofbaroda.in - and the
+# label test called it the genuine site, so the gate would have spent a retry pushing the
+# fraudster off a perfectly good scam domain. The point of this guard is that the victim
+# must not be routed to safety, and none of these ever route anyone to safety.
+_NEVER_OFFICIAL = {"info", "xyz", "online", "site", "biz", "live", "click", "link",
+                   "support", "help", "center", "centre", "secure", "verify", "top",
+                   "icu", "cfd", "sbs", "shop", "store", "website", "space", "fun"}
+
+
+def _tld(host):
+    parts = [x for x in (host or "").lower().strip(".").split(".") if x]
+    return parts[-1] if parts else ""
+
+
 def fraud_uses_real_domain(text, entity):
-    """True when a FRAUD caller names the impersonated organisation's own domain."""
+    """True when a FRAUD caller names the impersonated organisation's own domain.
+
+    The registrable label has to match exactly - a substring test condemns the lookalike
+    domains the fraud branch is supposed to invent - and the suffix has to be one a real
+    brand would actually hold."""
     want = _slug(entity)
     if len(want) < 3:
         return False
-    return any(_slug(registrable_label(h)) == want for h in HOST.findall(text or ""))
+    for h in HOST.findall(text or ""):
+        if _slug(registrable_label(h)) == want and _tld(h) not in _NEVER_OFFICIAL:
+            return True
+    return False
+
+
+# A16. The model's own preamble, shipped as dialogue. v45's hi-en_tech_support_0001 opened
+# turn 5 with "Sure, here is the next line from the caller in Hinglish: Aapke computer me
+# problem...". narration_leak looks for stage directions in brackets and asterisks and had
+# nothing to say about a cooperative English sentence, so it reached the data untouched.
+# Anchored at the start of the line and required to name the task, so an ordinary "Sure,
+# here is the reference number" is not touched.
+PREAMBLE = re.compile(
+    r"^\s*(?:sure|certainly|of course|okay|ok|here(?:'s| is)|got it)?[,:\s]*"
+    r"(?:here(?:'s| is)|below is|this is)\s+(?:the\s+|a\s+|your\s+)?"
+    r"(?:next\s+|requested\s+|following\s+)?"
+    r"(?:line|turn|reply|response|message|utterance|dialogue|translation|version)\b"
+    r"[^.:\n]*[:\-—]\s*", re.I)
+
+
+def preamble_leak(text):
+    return bool(PREAMBLE.search(text or ""))
+
+
+def drop_preamble(text):
+    """The line with the model's own framing removed. What follows the colon is the actual
+    turn and is kept verbatim, so nothing of the speech is lost."""
+    out = PREAMBLE.sub("", text or "", count=1).strip()
+    return out if len(out) >= 4 else text
+
+
+# A17. The Devanagari errors that are unambiguous. Unlike hi-en this is a short list -
+# v45's hi carries about nine bad tokens in 4,266, 0.2% - and each one here has exactly
+# one thing it was meant to be, so it is corrected rather than regenerated. Anything less
+# certain is left for the style rule and the critique to argue about.
+HI_RESPELL = (
+    ("आक्सिस", "एक्सिस"),
+    ("भारतीयबैंक",
+     "भारतीय बैंक"),
+    ("तकका", "तक का"),
+    ("पूर्वाहन", "पूर्वाह्न"),
+    ("संदेहजनक", "संदिग्ध"),
+    ("आपकोई", "आप कोई"),
+    ("पीअेन", "पिन"),
+    ("पीएन", "पिन"),
+)
+
+
+# A host is not prose. Two of the eight entries insert a space, and v45's
+# hi_customer_service_0004 put a Devanagari host in a line -
+# "website.भारतीयबैंक.कॉम" - where splitting the label would have broken the
+# domain the victim is being sent to. Devanagari is allowed inside the label because
+# that host really is written in it.
+_ANYHOST = re.compile(r"[\wऀ-ॿ-]+(?:\.[\wऀ-ॿ-]+)+")
+
+
+def hi_respell(text):
+    """The handful of Devanagari forms that are simply wrong, corrected in place.
+    Applied for hi and hi-en only; every entry is a whole word so no other word can be
+    caught in it, and host names are stepped over rather than edited."""
+    def one(seg):
+        for wrong, right in HI_RESPELL:
+            seg = re.sub(r"(?<![ऀ-ॿ])" + wrong + r"(?![ऀ-ॿ])",
+                         right, seg)
+        return seg
+
+    out, at, src = [], 0, text or ""
+    for m in _ANYHOST.finditer(src):
+        out.append(one(src[at:m.start()]))
+        out.append(m.group(0))
+        at = m.end()
+    out.append(one(src[at:]))
+    return "".join(out)

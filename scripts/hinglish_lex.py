@@ -1,0 +1,349 @@
+# -*- coding: utf-8 -*-
+"""
+Romanised-Hindi word validity for SAFECALLALIGN, used by hi-en only.
+
+Why this exists. Of the ten languages, hi-en is the one the generator cannot spell. In
+v45 it put a word that does not exist into 42 of 280 turns - 15% - and the failures are
+not typos but inventions: "yeh sachche ka pcle hai ki aap real ho", "humne aapki
+mahsoosasi ko register kar liya hai", "120 120 logoverifide ho rahe hain". Devanagari hi
+does not do this (about ten bad tokens in 4,266), because Devanagari orthography is
+fixed and Latin Hindi has no spelling at all, so the model is free to improvise and does.
+
+There is no romanised-Hindi dictionary to check against - that is the whole problem - so
+one is written out here. The list is a floor, not a language: it holds the words this
+corpus actually needs (banking, telecom, fraud, call-centre politeness, and the ordinary
+closed-class words those sentences are built from), each with the spellings a Hinglish
+speaker really types. Anything outside it is REPORTED, not corrected, and a reported line
+is sent back to the model; see hinglish_repair in run_dialogue_generation.py.
+
+Precision matters more than recall here. A false positive spends a regeneration on a line
+that was fine, and the retry budget is one, so a wrongly flagged good line can come back
+worse. Every pattern below was read against v45's own hits before it was kept.
+"""
+import os
+import re
+
+# ------------------------------------------------------------------ closed class
+_FUNC = """
+aap aapka aapke aapki aapko aapne aapse aapka apka apke apki apko apna apne apni
+main mai mera meri mere mujhe mujhse maine mainne hum hamara hamari hamare humein
+humne hamne tum tumhein tumhara tumhari tu tera teri tere woh wo voh vo uska uski
+uske usko usne usse us yeh ye yah iska iski iske isko isne isse is inka inki inke
+hum ham sab sabhi koi kuch kaun kon kis kisi kiska kiske kisko kya kyun kyu kaise
+kaisa kaisi kahan kahaan kab kabhi kitna kitni kitne jo jis jise jiska jaise jaisa
+jahan jab jabtak tab tabhi phir fir yahan yahaan wahan wahaan idhar udhar
+ka ki ke ko se me mein par pe tak liye ne hi bhi to toh na nahi nahin nhi mat
+aur ya lekin par magar agar warna kyunki isliye taaki bina bagair sirf bas
+hai hain tha thi the thaa hoon hu hun ho hoga hogi honge hogaa hongi hota hoti hote
+hona hone huaa hua hui huye hue raha rahi rahe rahaa rahna rehna rahta rahti rahte
+rakhna rakhta rakhte rakhiye rakhein rakhunga rakhungi
+karna karne karta karti karte kar karo karein kariye kijiye kijiyega karoon karoonga
+karoongi karunga karungi karenge karegi karega karein karke kiya kiye ki karna
+karwana karaana karaake karvake
+dena de dene deta deti dete do dijiye dijiyega dein diya diye dena doonga dungi
+dunga denge degi dega deke dekar
+lena le lene leta leti lete lo lijiye lein liya liye loonga loongi lunga lungi
+lenge legi lega leke lekar
+jana ja jane jata jati jate jao jaiye jaayein gaya gayi gaye gayaa jaayega jaayegi
+jaayenge jayega jayegi jayenge jaana jaaye jaa
+aana aa aane aata aati aate aao aaiye aayein aaya aayi aaye aayega aayegi aayenge
+dekhna dekh dekhne dekhta dekhti dekhte dekho dekhiye dekhein dekha dekhi dekhe
+dekhunga dekhungi dekhenge dikhna dikhta dikhti dikhte dikha dikhaa dikhai dikhaye
+bolna bol bolne bolta bolti bolte bolo boliye bolein bola boli bole
+kehna keh kehne kehta kehti kehte kaho kahiye kahein kaha kahi kahe kahega kahenge
+sunna sun sunne sunta sunte suno suniye sunein suna suni sune
+batana bata batane batata batate batao bataiye bataye batayein bataya bataye
+puchna puch pucha puchne puchta pucho puchiye puchein poocha poochna pooch
+samajhna samajh samajhne samajhta samajhte samjha samjhi samjhe samajhiye samjhaya
+milna mil milne milta milti milte mila mili mile milega milegi milenge
+dalna daal daalna daalne daalta daalte daalo daaliye daalein daala daale dala dale
+bhejna bhej bhejna bhejne bhejta bhejte bhejo bhejiye bhejein bheja bheji bheje
+bhejega bhejenge
+pana paana pa paya payi paye paayega paoge paoo paa
+chahna chah chahta chahti chahte chahiye chaahiye chahenge chaha chahata chahe
+sakna sak sakta sakti sakte sake sakoon sakenge sakegi sakega sakti
+lagna lag lagta lagti lagte laga lagi lage lagega lagegi lagenge lagaya lagana
+padna pad padta padti padte pada padi padega padegi padenge padhega padhenge padta
+hona hone howe
+"""
+
+# ------------------------------------------------------------------ content words
+_CONTENT = """
+naam naam pata pta address ghar office ghante ghanta ghanton minute min minat baje
+samay waqt time aaj kal aajkal abhi turant foran subah shaam raat din hafta mahina
+saal tareekh date pehle pehla pehli pichhle piche baad aage aagay andar bahar upar
+uppar niche saath saamne door paas nazdeek nearest
+bank khata khaata account rupees rupaye rupaiya paisa paise rakam rakm balance
+transaction len-den paisa transfer bhugtan payment refund wapas waapas vapas
+credit debit card cardholder pin otp password code number numbar digit digits
+mobile phone call helpline customer care service support agent executive officer
+manager branch app application website portal online offline link screen computer
+laptop system software download install remote access
+dhokha dhokhadhari fraud thug thagi jaalsaaz jaali fake asli sahi galat glt
+suraksha surakshit safe security verify verification pramanit jaanch janch
+confirm confirmation pushti sahyog madad sahayata help
+samasya problem dikkat dikkt mushkil pareshani galti truti
+khatra khatre risk savdhan saavdhan sachet saawdhan hoshiyar dhyan khayal
+roka rok rukega ruka band close khola kholna khulna active chalu activate
+block freeze suspend cancel radd pending complete poora pura purn adhoora
+jaankari jankari suchna soochna details detail vivaran
+pehchaan identity praman proof document dastavez
+shikayat complaint case reference sandarbh
+anurodh request nivedan kripya kripaya please
+dhanyavad shukriya thanks maafi maaf kshama sorry
+achha acha achcha accha theek thik badhiya bura kharab
+zyada jyada kam thoda thodi thode bahut bohot itna itni utna kaafi kafi
+jaldi tez dheere aaram asaan mushkil zaroori jaroori zaroorat jaroorat avashyak
+sach sachchai sachchi sacch such jhoot jhuth
+baat baatein bato cheez cheezein chij vastu
+log logon logo aadmi insaan vyakti bhai behen didi bhaiya sahab saheb sahiba
+ji jee sir madam ma'am shri shrimati
+koshish prayaas mehnat kaam karya
+kharch fine penalty jurmana shulk charge overcharge
+sandesh message email mail sms notification
+sawaal sawal prashn jawab uttar
+vishwas bharosa shak sandeh doubt
+intezar intzar wait pratiksha
+hisaab calculation ganit
+notice chetavni warning alert
+sarkar sarkari government adhikari authority police thana
+sahi-salamat theek-thaak
+ek do teen char paanch panch chhe che saat aath nau nao das
+gyarah barah pachas sau hazar hazaar lakh karod crore
+pratishat percent
+haan haanji ji nahi bilkul zaroor zarur shayad maybe
+chalo chaliye aage theek-hai
+tension chinta pareshan
+dar bhay darr
+jald jaldi
+istemal upyog use prayog
+sambandh related
+tareeka tarah tarike tarikse zariye madhyam
+humare humari humara hamein humein hamen
+baki baaki bakaya banaye banaya banana banayi banate
+baar baari dafa martaba dusri dusra dusre doosra doosri doosre teesra teesri
+jagah jagha behtar behtareen accha-khasa
+rakhe rakha rakhi rakhen rakhiye nai naya naye nayi nayee
+samey samay baj baje bajke bajkar bajey
+waha wahaan kartein karte karti pehlu pehlu-se kae kai
+samajhaye samjhaye samjhaiye samjhao jeldi jaldi-se
+karengay rahenga rahengi rahenge nahiji naheiji phle pahla
+hein hain hai meko mujhko mujhe kaunsey kaunse konse uspe usper ispe isper
+keval kewal paayenge payenge btayein btaye bataein wah ekdin gae gaye
+halat haalat alawa alaawa yakin yaqeen choti chota chote aisay
+muze mujhe gya gyi gye karwa karwana karwaye dijaye deejiye maza mazaa
+nahe nahii talash khoj lia dia liya diya pahunche pahuncha pahunchi
+dus bees tees chalis saath sattar assi nabbe maloom pata-nahi farz
+nikala nikalna nikale churi chori-hui rookjiye rukiye rukjaiye dalege
+daalenge khod khodna hmm hmmm uhh achcha-ji
+dhyaan dhyan khayal yaad-rakhna
+guwahati mumbai bombay delhi newdelhi bengaluru bangalore chennai madras kolkata
+calcutta hyderabad pune poona jaipur lucknow kanpur patna bhopal indore nagpur surat
+ahmedabad noida gurgaon gurugram faridabad ghaziabad thane kalyan nashik vadodara
+varanasi banaras agra meerut rajkot amritsar ludhiana jalandhar chandigarh dehradun
+shimla srinagar jammu kochi cochin coimbatore madurai trichy salem vizag
+visakhapatnam vijayawada guntur mysore mysuru mangalore hubli belgaum
+bhubaneswar cuttack ranchi jamshedpur dhanbad raipur bilaspur gwalior jabalpur
+ujjain udaipur jodhpur kota ajmer bikaner allahabad prayagraj bareilly aligarh
+gorakhpur siliguri durgapur asansol howrah shillong imphal aizawl kohima itanagar
+gangtok agartala silchar jorhat dibrugarh tezpur tinsukia nagaon
+maharashtra gujarat rajasthan punjab haryana kerala karnataka telangana odisha
+assam bihar jharkhand chhattisgarh uttarakhand himachal manipur mizoram nagaland
+tripura meghalaya sikkim goa
+khud khudh swayam shi pahle pehli pahla yaar yar mei mey chaiye chahiye
+isi usi inhi unhi unka unki unke unko unse un
+soch sochna sochta sochti sochte socha sochi soche sochiye
+saaf safai yad yaad taraf tarf chori chor shuru shuruaat
+pasand napasand dikh dikhe gharib garib ameer
+jaruri jarurat zarurat takrar daba dabana dabao dabaye dabayein dabaiye
+kadam kadmon sabse sabhi dhundh dhundhna dhundhe dhundho dhoondh
+reh rah raho rahe rahna rehna rahta rahte rehta rehte rahti rehti rahe rahiye rahein
+chuka chuki chuke
+matlab matalab maang maangna maanga maange mangna manga mange
+dakhil hamesha humesha hamisha safalta safal saudagar saudebaaz
+sabab wajah karan vajah
+aao aaiye aaye paao paoo paanch
+jayege jaayege jaenge chalayega chalaye chalana
+gai gayi gaya gaye chale chala chali
+bhoot bahut bohot bhot
+overpayment underpayment unauthorised unauthorized organisation organization
+thanx thnx ty tysm
+baray bare baare
+dene denge deyge
+loon loonga loongi lunga lungi dekhoon dekhoun dekhun dekhunga dekhungi
+kariya kariye karein karo kardo karde karna
+minit minat minute
+konsa kaunsa konsi kaunsi usme usmein isme ismein jisme jismein
+wala wale wali waala waale waali vala vale vali
+phele pehle pahle bhala bhali bhalai
+der deri dair abhi-abhi
+hora hori horaha sachcha sachchi sachche sachchai tuff
+"""
+
+# English that belongs in a Hinglish call. The dictionary at /usr/share/dict/words is
+# used too when it exists, but it must not be the only source: this set is the floor, so
+# the gate behaves the same on a box without it.
+_ENG = """
+a an the and or but if is are was were be been being am do does did done have has had
+i me my we us our you your he she it they them their this that these those there here
+to of in on at by for with from as not no yes ok okay please thank thanks thank's
+sorry hello hi hey bye sure fine good great right wrong just only also very much more
+most less all any some each other another new old next last first second third
+account bank card credit debit payment refund transfer transaction balance amount
+money cash fee charge fine penalty invoice bill order delivery package tracking
+customer service support care agent executive officer manager team department branch
+call phone mobile number helpline toll free line
+app application website site portal page link screen system software program tool
+download install uninstall update upgrade restart reboot refresh scan virus malware
+remote access desktop login logout password otp pin code digit digits verify
+verification confirm confirmation authenticate authentication identity proof document
+security secure safe unsafe fraud fraudulent scam fake genuine real original
+problem issue error fault delay pending complete completed cancel cancelled blocked
+block freeze suspend suspended active inactive status
+check checking confirm details detail information info data record
+email mail message sms notification alert notice warning
+time minute minutes hour hours day days today tomorrow yesterday morning evening night
+immediate immediately urgent urgently
+google meet zoom anydesk teamviewer windows android ios play store defender
+amazon flipkart icici axis sbi hdfc baroda jio airtel vodafone bsnl paytm
+rbi upi neft imps atm kyc aadhaar aadhar pan
+request response reply contact connect connection network internet broadband router
+help helping assist assistance resolve resolved resolution solve solved solution
+share sharing send sent receive received give given take taken
+need needed want wanted try trying able unable can cannot will would should must may
+know known think thought see seen look looking find found open opened close closed
+use using used
+rupees rupee lakh crore percent
+mr mrs ms sir madam
+baseline advice advisory official officially department government police cyber
+cybercrime complaint case reference
+test testing enable enabled disable disabled accept accepted approve approved granted
+command button enter entry input output upload file folder window tab
+installer uninstaller installation setup wizard
+third party external internal automatic automatically manual manually
+pro plus premium basic standard
+name address pincode city state country india indian
+"""
+
+
+def _words(blob):
+    return {w for w in re.split(r"\s+", blob.strip().lower()) if w}
+
+
+HINGLISH = _words(_FUNC) | _words(_CONTENT)
+ENGLISH = _words(_ENG)
+
+_DICT = "/usr/share/dict/words"
+if os.path.exists(_DICT):
+    try:
+        with open(_DICT, encoding="utf-8", errors="ignore") as fh:
+            ENGLISH |= {w.strip().lower() for w in fh
+                        if w.strip().isalpha() and len(w.strip()) > 2}
+    except OSError:
+        pass
+
+KNOWN = HINGLISH | ENGLISH
+
+# A verb stem takes a dozen endings and no list survives writing them all out, so the
+# ending is stripped and the stem looked up. Order matters: the longest ending first,
+# or "karwaunga" loses only "a" and fails.
+_SUFFIX = ("waunga", "waungi", "aounga", "unga", "ungi", "oonga", "oongi", "enge",
+           "engi", "ega", "egi", "yega", "yegi", "aega", "aegi", "oge", "ogi",
+           "ega", "kar", "ke",
+           "ki", "ka", "na", "ne", "ni", "ta", "ti", "te", "ya", "ye", "yi", "a",
+           "e", "i", "o", "u")
+
+# Doubled vowels and a trailing h are free variation in Hinglish - aap/ap, nahi/nahii,
+# thik/theek, acha/achha - so a token is also looked up with them normalised away, and
+# every lexicon entry is indexed the same way.
+def _fold(w):
+    w = re.sub(r"([aeiou])\1+", r"\1", w)
+    w = w.replace("ee", "i").replace("oo", "u").replace("aa", "a")
+    w = re.sub(r"([bcdfgjkpstz])h", r"\1", w)
+    w = re.sub(r"(.)\1", r"\1", w)
+    return w
+
+
+# Only the Hinglish half is folded. English spelling is fixed, so an English word needs
+# no variants - and folding it is actively harmful: the aspirate rule turns "share" into
+# "sare", which then absorbed "sarre" and let it through. Matching English exactly costs
+# nothing and closes that whole class.
+FOLDED = {_fold(w) for w in HINGLISH}
+
+
+def known_word(w):
+    w = w.lower()
+    if w in KNOWN or _fold(w) in FOLDED:
+        return True
+    for suf in _SUFFIX:
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            stem = w[:-len(suf)]
+            if stem in HINGLISH or stem in ENGLISH or _fold(stem) in FOLDED:
+                return True
+    # a hyphenated or apostrophied compound is known when both halves are
+    if re.search(r"[-']", w):
+        parts = [x for x in re.split(r"[-']", w) if x]
+        if len(parts) > 1 and all(p in KNOWN or _fold(p) in FOLDED for p in parts):
+            return True
+    return False
+
+
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z'\-]*")
+# Single and double letters are initials and informal clippings (n, si, sa, tk, pta).
+_SKIP = re.compile(r"^[A-Za-z]{1,2}$")
+
+# A host name is not a sentence. The fraud branch is SUPPOSED to coin a lookalike domain,
+# and v45's "duniyabankinfo.com" is the scam working as designed, so the host is removed
+# before the words are counted.
+_URL = re.compile(r"(?:https?://)?(?:[A-Za-z0-9-]+\.)+(?:com|net|org|in|co|info|vn|io|"
+                  r"me|app|br|biz|online|site|xyz)(?:/\S*)?", re.I)
+
+# An invented product or app name is also correct fraud behaviour - "SBI FraudShield App",
+# "Instant Refund Pro" - and the model writes those the way a brand is written, with a
+# capital inside the word. Basalau, Pcle, Hogaa and Toda have no internal capital, so the
+# coinage is exempted and the garbage is not.
+_CAMEL = re.compile(r"^[A-Za-z]+[A-Z]")
+
+# Hinglish writes a compound verb closed up as often as open: kar do -> kardo, kar deti ->
+# kardeti, ho raha -> hora, le liya -> leliya. Both halves are checked rather than listing
+# every join.
+_JOIN = ("kar", "ho", "le", "de", "daal", "bol", "dekh", "mil", "ja", "aa", "rakh")
+
+
+def _is_join(w):
+    for h in _JOIN:
+        if w.startswith(h) and len(w) > len(h) + 1:
+            if known_word(w[len(h):]):
+                return True
+    return False
+
+
+def nonwords(text, allow=()):
+    """Every token in `text` that is not a word in either language, lowercased and
+    de-duplicated in first-seen order.
+
+    `allow` carries the proper nouns this dialogue is entitled to use - the two speakers'
+    names and the impersonated organisation - because those are drawn from a profile and
+    no lexicon can hold them."""
+    ok = set()
+    for a in allow:
+        for w in _TOKEN.findall(a or ""):
+            ok.add(w.lower())
+    out = []
+    body = _URL.sub(" ", text or "")
+    for w in _TOKEN.findall(body):
+        lw = w.lower()
+        if lw in ok or _SKIP.match(lw) or _CAMEL.match(w) or known_word(lw):
+            continue
+        # an English contraction is two known words: what's, can't, I'd
+        head = lw.split("'")[0]
+        if "'" in lw and (known_word(head) or head in (
+                "what", "that", "it", "let", "don", "can", "won", "isn", "didn",
+                "doesn", "wasn", "weren", "haven", "hasn", "hadn", "wouldn",
+                "couldn", "shouldn", "aren", "ain", "mustn", "needn", "y")):
+            continue
+        if _is_join(lw):
+            continue
+        if lw not in out:
+            out.append(lw)
+    return out

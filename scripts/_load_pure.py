@@ -11,6 +11,7 @@ def load():
             "vi_pronoun_wrong", "ko_impolite", "role_is_english", "repeats_own_line", "style_rule",
             "purity", "tts_rule", "gender_rule", "salvage_fragment",
             "repeats_number", "_flat", "vi_named_wrong", "line_needs_redo",
+            "redo_hint", "REDO_FIX",
             "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts",
             "topic_bad"}
     keep = []

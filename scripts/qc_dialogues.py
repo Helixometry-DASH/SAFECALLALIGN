@@ -32,7 +32,8 @@ from ask_vocab import HARD_ASK, SOFT_ASK, NEGATION, INFORMATIONAL, asks_unsafely
 # Same reasoning as ask_vocab: these tests are needed at both ends, so they are defined
 # once. Without them qc reported a clean sheet on the commonest defect in the corpus -
 # the person who was PHONED answering like a call centre, in 15 of v40's 100 pairs.
-from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier,  # noqa: E402
+from hinglish_lex import nonwords
+from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier, preamble_leak,  # noqa: E402
                          fake_number_run, fraud_uses_real_domain,
                          vi_wrong_gender_address)
 
@@ -244,6 +245,13 @@ def check_lang(lang, rows, near_thr):
                     rep["tts_unsafe_number"] += 1
                 if fake_number_run(tx):
                     rep["fake_number"] += 1
+                if preamble_leak(tx):
+                    rep["preamble_leak"] += 1
+                # hi-en only; see line_needs_redo for why it is not offered to the rest
+                if lang == "hi-en" and nonwords(tx, (r.get("caller_name"),
+                                                     r.get("callee_name"),
+                                                     r.get("impersonated_entity"))):
+                    rep["hinglish_nonword"] += 1
                 if t.get("speaker") == "callee" and (
                         SERVICE_OFFER.search(tx) or asks_own_identifier(tx)
                         or (lang in ("ko", "ko-en") and KO_SERVES.search(tx))):
@@ -381,7 +389,7 @@ def main():
             "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
             "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number",
-            "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain"]
+            "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain", "preamble_leak", "hinglish_nonword"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}
