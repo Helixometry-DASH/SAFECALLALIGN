@@ -226,12 +226,60 @@ name address pincode city state country india indian
 """
 
 
+# /usr/share/dict/words on this box is american-english, so Indian English - which uses
+# British spellings throughout - falls straight through it, and so do the finance and
+# telecom compounds every one of these calls is about. v51 flagged "centre", "callback"
+# and "chargeback" as invented words.
+_ENG_IN = """
+centre centres cheque cheques programme programmes licence licences defence offence
+catalogue enrolment fulfilment enrol instalment instalments travelled cancelled
+labelled modelled signalled organisation organisations organise organised realise
+realised recognise recognised authorise authorised authorisation analyse analysed
+apologise apologised behaviour colour favour honour neighbour labour rumour
+metre metres litre litres kilometre kilometres jewellery grey
+callback callbacks chargeback chargebacks cashback netbanking prepaid postpaid
+autopay autodebit moneyback helpline helplines onboarding
+imps neft rtgs ifsc emi nach mmid vpa cif
+unfreeze unfrozen unblock unblocked reactivate reactivated deactivate
+deactivated reverify reverification resend reissue reissued
+"""
+
+# Ordinary Hindi that the list had never heard of. Every one of these was flagged in
+# v51 and every one is a word a Hindi speaker uses without thinking: the cost of
+# missing them is a retry spent on a line that was already fine.
+_HI_MORE = """
+dubara dobara haa haan hee hi1 taur tarika tarike kyon kyun unhe unhein
+cheezon cheez sachme sachmuch sach sachhi sachha puchh puchho poochh
+vapis vapas waapis wapas alag raste rasta pradesh nahein nein
+khole kholo kholna jeetne jeetna rakhni rakhega rakhay rakhna rakho
+ese aise ayeinge aayenge peechhe peeche hataune hatana
+isline isliye ekdum sankhya ruke rukna duniya banaun banana
+bechari bechara tayyar taiyar phirse phir guzar guzarna
+eska iska uska jaari agle agla jariya zariya daikho dekho maalum maloom
+shuruwat shuruat aik dost dosti bimal
+jispe jisme jisper uspe usme usper kispe kisme
+rhe rahe maangay maange maangna saamanya samanya rupay rupaye
+"""
+
+# Given names. `allow` carries the two people on THIS call, but the model also invents a
+# supervisor, an officer or a friend to lend the story weight - "I'll connect you to
+# Sooraj Kumar" - and a name is not a misspelling. Only names: an invented word with a
+# capital letter, like Basalau, still has to be caught.
+_NAMES = """
+sooraj suraj kumar bimal siya ravi amit rahul priya neha pooja anjali vikas reena
+rohit sunita manish deepak sanjay meena kavita arjun karan nisha seema anil ashok
+geeta lata mohan naresh raju sachin shyam usha vijay yash aarti akash bharat chandra
+dinesh gopal harish jyoti kiran lalit mukesh nitin omkar pankaj rakesh ramesh sagar
+tarun uma varun sharma verma gupta singh yadav mishra tiwari chauhan rawat joshi
+"""
+
+
 def _words(blob):
     return {w for w in re.split(r"\s+", blob.strip().lower()) if w}
 
 
-HINGLISH = _words(_FUNC) | _words(_CONTENT)
-ENGLISH = _words(_ENG)
+HINGLISH = _words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_NAMES)
+ENGLISH = _words(_ENG) | _words(_ENG_IN)
 
 _DICT = "/usr/share/dict/words"
 if os.path.exists(_DICT):
