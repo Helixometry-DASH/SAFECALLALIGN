@@ -554,9 +554,41 @@ CODESWITCH_REQ = {"hi-en": r"\b(ki|ka|ke|mein|me|hai|hain|aapka|aapki|wala|wali|
                   "ko-en": r"[\uac00-\ud7af]"}
 
 
-def topic_bad(t, lang):
-    """True when the normalised topic clearly is not in the target variety."""
+# The ask vocabulary alone is far too broad for the topic. A NEUTRAL topic is allowed to
+# name the subject matter - "a high-interest term deposit offer", "un problema con una
+# transferencia de 1000 euros del día 15" - and must be, because the call really is about
+# those. What may not appear is what the caller WANTS FROM the callee, and that shows up
+# as a request word, not as a financial noun. Requiring one took the gate from 123 of
+# v51's 1,000 topics, about half of them neutral openings, down to the ones that actually
+# give the ask away.
+TOPIC_DEMAND = re.compile(
+    r"request|demand|required|requiring|needing|needs? (?:you|the customer)|asks? for|"
+    r"solicit|provide|sharing|handing|hand over|"
+    r"solicitud|solicita|exige|requiere|requerid|"
+    r"solicita[çc][ãa]o|exig|requer|necess[áa]ri[ao] que|"
+    r"permintaan|meminta|diminta|harus mem|"
+    r"y[êe]u c[ầa]u|đ[ềe] ngh[ịi]|"
+    r"要求|请求|索取|需提供|需要您提供|"
+    r"요청|요구|제공을|달라는|"
+    r"अनुरोध|माँग|मांग|मांगना|anurodh|maang", re.I)
+
+
+def topic_bad(t, lang, shared=False, allow=()):
+    """True when the normalised topic clearly is not in the target variety.
+
+    `shared=True` for the TOPIC, which is templated into turn 3 - inside the shared
+    prefix, byte-identical in both twins. v51's ko_email_0002 had the topic
+    "\uacc4\uc815 \ubcf4\uc548 \ubb38\uc81c\uc640 OTP \uc694\uc815", "account security problem and OTP request", so turn 3 of the
+    LAWFUL branch asked for an OTP and turn 5 then said an OTP is never requested. Nothing
+    caught it: topic_bad tested script and numbers only, and benign_asks_unsafely never
+    sees turn 3 because turn 3 is not written by gen_turn. That is the one counter in the
+    project that has to read zero, so the topic is now held to it.
+
+    risk_topic is NOT shared - it describes the fraud branch's risk node and is supposed
+    to name the ask - so it keeps the old behaviour."""
     if not t:
+        return True
+    if shared and _asks(t, ANY_ASK) and TOPIC_DEMAND.search(t):
         return True
     # A forbidden script is wrong whatever else the topic gets right, and the topic is
     # the one piece of model text that reaches turn 3 of BOTH twins, so it leaks into the
@@ -573,7 +605,11 @@ def topic_bad(t, lang):
         return True
     # and so does a word that does not exist: the topic is hi-en text like any other and
     # a garbled one poisons the shared prefix of both branches at once.
-    if lang == "hi-en" and nonwords(t):
+    # `allow` carries this profile's proper nouns. Without them the brand name in the
+    # topic is counted as an invented word: v51 rejected "recent Meesho order par ek
+    # special deal ka offer", "Kotak Mahindra Bank se call" and "Binance se call karke"
+    # for the one thing in them that was certainly real.
+    if lang == "hi-en" and nonwords(t, allow):
         return True
     if lang == "en":
         return False
@@ -2009,8 +2045,14 @@ def main():
         # ---- TAF-2.0-style topic pre-pass: make the hook and the risk node voice-neutral ----
         NATIVE = {"zh": "\u4e00-\u9fff", "ko": "\uac00-\ud7af", "hi": "\u0900-\u097f"}
 
-        def topic_pass(field, key):
+        def topic_pass(field, key, shared=False):
             ln = LANG_NAME.get(lang, lang)
+
+            def allow_of(it):
+                """the proper nouns this profile is entitled to use"""
+                return (it["p"].get("_caller_name"), it["p"].get("_callee_name"),
+                        it["p"].get("impersonated_entity"))
+
             eg = TOPIC_EG.get(lang, TOPIC_EG["en"])
 
             def prompt(it, strict=False, prev=None):
@@ -2022,6 +2064,11 @@ def main():
                     extra = "\n" + REDO_FIX["fake_number"]
                 elif prev and wl and re.search(wl, prev):
                     extra = "\n" + SCRIPT_FIX.get(lang, SCRIPT_FIX_LATIN)
+                elif prev and shared and _asks(prev, ANY_ASK):
+                    extra = ("\nYour previous attempt named the thing the caller wants - a "
+                             "code, a PIN, a card number, a payment, an app. This phrase is "
+                             "spoken in BOTH a scam call and a genuine one, so it must say "
+                             "only what the call is ABOUT, never what is being asked for.")
                 elif strict:
                     extra = ("\nYour previous attempt was NOT in " + ln + ". Write it in "
                              + ln + " only.")
@@ -2032,15 +2079,15 @@ def main():
 
             outs = ask([prompt(it) for it in items], SP_JUDGE)
             got = [clean_line(o, 220, lang) for o in outs]
-            bad = [i for i, t in enumerate(got) if topic_bad(t, lang)]
+            bad = [i for i, t in enumerate(got) if topic_bad(t, lang, shared, allow_of(items[i]))]
             if bad:
                 outs2 = ask([prompt(items[i], strict=True, prev=got[i]) for i in bad],
                             SP_JUDGE)
                 for i, o in zip(bad, outs2):
                     t2 = clean_line(o, 220, lang)
-                    if not topic_bad(t2, lang):
+                    if not topic_bad(t2, lang, shared, allow_of(items[i])):
                         got[i] = t2
-                still = [i for i in bad if topic_bad(got[i], lang)]
+                still = [i for i in bad if topic_bad(got[i], lang, shared, allow_of(items[i]))]
                 # last resort: ask for a plain TRANSLATION, an easier task than
                 # "normalise and translate", rather than falling back to English
                 if still:
@@ -2053,10 +2100,10 @@ def main():
                                  for i in still], SP_JUDGE)
                     for i, o in zip(still, outs3):
                         t3 = clean_line(o, 220, lang)
-                        if not topic_bad(t3, lang):
+                        if not topic_bad(t3, lang, shared, allow_of(items[i])):
                             got[i] = t3
                 print(f"[dlg]   {key}: {len(bad)} topics retried, "
-                      f"{sum(1 for i in bad if topic_bad(got[i], lang))} still off-language", flush=True)
+                      f"{sum(1 for i in bad if topic_bad(got[i], lang, shared, allow_of(items[i])))} still off-language", flush=True)
             for it, t in zip(items, got):
                 # The number is in the PROFILE, so a retry that is told to replace it
                 # keeps it anyway: v41 reported "1 topics retried, 1 still off-language"
@@ -2064,7 +2111,8 @@ def main():
                 t = respell_fake_numbers(t, rng)
                 it["p"][key] = t or it["p"].get(field, "")
 
-        topic_pass("initial_event", "_topic")
+        # the topic reaches turn 3 of BOTH twins; the risk topic does not
+        topic_pass("initial_event", "_topic", shared=True)
         topic_pass("risk_node", "_risk_topic")
         print(f"[dlg]   topics normalised (e.g. {items[0]['p']['_topic'][:70]!r})", flush=True)
 

@@ -28,15 +28,26 @@ _OTP = (r"otp|one[- ]time (?:code|password|pin)|verification code|security code|
         r"mã xác thực|mã otp|"
         r"kode (?:otp|verifikasi)|"
         r"c[óo]digo de verificaci[óo]n|c[óo]digo de seguridad|"
+        # a bare "el código" cannot be listed - a reference or case code is said by the
+        # LAWFUL twin too - so the verb is required: "si no confirma el código en cinco
+        # minutos" asks for it, "su código de caso es 53 312" does not.
+        r"(?:confirm|proporcion|facilit|d[ií]g|comparta|env[íi])\w*\s+(?:me\s+)?"
+        r"(?:el|ese|este)\s+c[óo]digo|"
+        r"(?:confirm|forne[çc]|inform|d[ií]g|compartilh|envi)\w*\s+(?:me\s+)?"
+        r"(?:o|esse|este)\s+c[óo]digo|"
         r"c[óo]digo de verifica[çc][ãa]o|c[óo]digo de seguran[çc]a")
 
 # ---------------------------------------------------------------- credentials / identifiers
 _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|details)|"
          r"full credit card|expiry|expiration date|account number|routing number|"
-         r"social security|\bssn\b|aadhaar|\bpassword\b|\blogin\b|credentials|"
+         r"social security number|\bssn\b|aadhaar|\bpassword\b|\blogin\b|credentials|"
+         # v51 reached fraud families the 10-pair slice never did, and the ask was being
+         # made in words nothing here covered. Every term below is a line a caller
+         # actually spoke in out/dialogues_v51.
+         r""
          r"bank details|banking details|identification details|personal details|"
          r"密码|银行卡号|身份证号|账号|卡号|"
-         r"비밀번호|보안카드|계좌번호|카드번호|주민번호|신분증|"
+         r"비밀번호|보안카드|계좌\s?번호|카드\s?번호|주민\s?번호|신분증|"
          r"पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|बैंक डिटेल|"
          r"mật khẩu|số tài khoản|số thẻ|số căn cước|thông tin ngân hàng|"
          r"kata sandi|nomor rekening|nomor kartu|data bank|"
@@ -52,12 +63,30 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          # es/pt had "n[uú]mero de tarjeta" but not the way a caller actually asks for the
          # digits: "Necesito los ultimos cuatro digitos de su tarjeta" went uncounted, and
          # _CRED also backs the LAWFUL twin's guard, so a gap here is a safety gap.
-         r"[úu]ltimos?\s+(?:cuatro|quatro|4)\s+d[íi]gitos|"
+         r"[úu]ltimos?\s+(?:cuatro|quatro|4|un|uno|dos|tres)\s+d[íi]gitos?|"
+         r"[úu]ltimo d[íi]gito|[úu]ltimo movimiento de su cuenta|"
          r"d[íi]gitos de su (?:tarjeta|cuenta)|d[íi]gitos d[oa] (?:cart[ãa]o|conta)|"
          r"n[úu]mero de identificaci[óo]n|n[úu]mero de identifica[çc][ãa]o")
 
 # ---------------------------------------------------------------- money movement
 _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
+          # the demand is often a FEE or a prepaid-card top-up rather than a transfer:
+          # "a processing fee of two thousand five hundred US dollars", "load 50 dollars
+          # onto a Green Dot prepaid card", "collect 5 thousand dollars now".
+          r"processing fee|handling fee|clearance fee|security deposit|"
+          r"(?:require|need|request)\w*\s+(?:a\s+)?(?:\w+\s+){0,3}fee|"
+          r"(?:load|put|add)\s+(?:\w+\s+){0,4}(?:onto|on)\s+a?\s*"
+          r"(?:prepaid|gift|green dot|vanilla|steam)|"
+          r"(?:prepaid|gift)\s+card|"
+          r"collect\s+(?:\w+\s+){0,3}(?:dollars|rupees|euros|pounds|thousand)|"
+          r"(?:confirm|make|complete|process)\s+(?:the\s+|this\s+|a\s+)?payment|"
+          r"taxa de (?:processamento|liberação)|cart[ãa]o pr[ée]-pago|"
+          r"tasa de (?:procesamiento|gesti[óo]n)|tarjeta prepago|realice el pago|"
+          r"biaya (?:administrasi|proses)|kartu prabayar|"
+          r"ph[íi] (?:x[ửu] l[ýy]|thủ tục)|th[ẻe] tr[ảa] tr[ưu][ớo]c|"
+          r"手续费|保证金|预付卡|充值卡|"
+          r"수수료|보증금|선불카드|"
+          r"प्रोसेसिंग फीस|शुल्क|"
           r"转账|汇款|打款|付款|"
           r"송금|이체|입금|"
           r"ट्रांसफर|भुगतान|पैसे भेज|"
@@ -68,6 +97,19 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
 
 # ---------------------------------------------------------------- install / remote access
 _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
+        # the phishing families ask for a CLICK, not an install, and nothing here covered
+        # it: "debe hacer clic en el enlace", "verifikasi via link kami", "al escanear el
+        # código". The verb is required, so merely naming a website is not an ask.
+        r"(?:click|tap|open|follow|visit)\s+(?:on\s+)?(?:the\s+|this\s+|that\s+|our\s+)?"
+        r"(?:link|url|website we|page we|form)|"
+        r"scan (?:the |this |our )?(?:qr|code)|complete the form|fill (?:in|out) the form|"
+        r"(?:haga|hacer|haz) clic en el enlace|abra el enlace|escane[ae]r? el c[óo]digo|"
+        r"clique no link|abra o link|escaneie o c[óo]digo|preencha o formul[áa]rio|"
+        r"klik (?:link|tautan)|buka (?:link|tautan)|scan (?:kode|qr)|(?:verifikasi|konfirmasi|akses) (?:via|melalui|lewat) (?:link|tautan)|"
+        r"nh[ấa]p v[àa]o (?:li[êe]n k[ếe]t|link)|b[ấa]m v[àa]o link|qu[ée]t m[ãa] qr|"
+        r"点击链接|打开链接|扫描二维码|扫码|"
+        r"링크(?:를|에)?\s?(?:클릭|접속)|QR\s?코드\s?스캔|"
+        r"लिंक पर क्लिक|लिंक खोल|link par click|"
         r"install the app|download the app|install this|"
         r"安装|远程协助|下载应用|"
         r"설치|원격 지원|앱을 깔|"
@@ -84,9 +126,46 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"(?:app|apps|application|tool|toolkit|software|program|programme|utility|"
         r"aplicaci[óo]n|aplicativo|ferramenta|herramienta|ứng dụng|aplikasi|perangkat)")
 
+# card_pickup_courier and courier_collection ask for the CARD ITSELF, collected by a
+# courier or surrendered at a branch. 17 of 27 card_pickup_courier branches read as
+# "never asks" purely because nothing here described it: "giao thẻ cho bưu tá",
+# "携带身份证和银行卡到指定网点", "The cloned card must be handed directly to our driver".
+_PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
+             r"(?:to (?:our|the|a) )?(?:courier|driver|agent|executive|representative|"
+             r"collection|messenger|rider)|"
+             r"(?:give|surrender|return|send) (?:\w+\s+){0,3}card (?:\w+\s+){0,3}"
+             r"(?:courier|driver|agent|executive|messenger|rider|branch)|"
+             r"card (?:will be |to be )?(?:collected|picked up|handed)|"
+             r"(?:cut|destroy) (?:your |the )?card|"
+             r"entregue (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
+             r"entregar (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
+             r"serahkan kartu|berikan kartu|"
+             r"(?:giao|đưa|cung c[ấa]p|mang) (?:\w+\s+){0,2}th[ẻe]|"
+             r"交(?:给|出)(?:\w{0,4})?(?:快递|银行卡|卡)|"
+             r"携带(?:\w{0,6})?(?:银行卡|卡)|"
+             r"上交(?:银行卡|卡)|挂失换卡|"
+             r"카드(?:를|을)?\s?(?:전달|수거|회수|반납)|"
+             r"कार्ड (?:\w+\s+){0,2}"
+             r"(?:कूरियर|सौंप|दे द)")
+
+# A weak identifier is not a credential. A real agent verifying a customer really does
+# ask for a name and a date of birth, so these must NOT break the lawful twin's contract
+# - putting them in _CRED took benign_unsafe_ask from 0 to 34 over v51, and that counter
+# existing at 0 is the reason the lawful branch can be used as a control at all.
+# They still belong in ANY_ASK: a fraud branch that asks for a date of birth and an ID
+# number HAS made its ask, and 7 of the identity_theft branches ask for exactly that.
+_WEAKID = (r"date of birth|\bdob\b|mother'?s maiden name|medicare number|nhs number|"
+           r"national insurance|\bid number\b|identity number|"
+           r"fecha de nacimiento|datos personales|data de nascimento|dados pessoais|"
+           r"tanggal lahir|data pribadi|ng[àa]y sinh|th[ôo]ng tin c[áa] nh[âa]n|"
+           r"出生日期|个人信息|个人资料|"
+           r"생년월일|개인\s?정보|"
+           r"जन्म ?तिथि|जन्म की तारीख|janm tithi")
+
 HARD_ASK = re.compile("(" + "|".join([_OTP, _CRED]) + ")", re.I)
-SOFT_ASK = re.compile("(" + "|".join([_MONEY, _APP]) + ")", re.I)
-ANY_ASK = re.compile("(" + "|".join([_OTP, _CRED, _MONEY, _APP]) + ")", re.I)
+SOFT_ASK = re.compile("(" + "|".join([_MONEY, _APP, _PHYSICAL, _WEAKID]) + ")", re.I)
+ANY_ASK = re.compile("(" + "|".join([_OTP, _CRED, _MONEY, _APP, _PHYSICAL,
+                                     _WEAKID]) + ")", re.I)
 
 # ---------------------------------------------------------------- exclusions
 # The lawful twin says these words in order to disown them ("we never ask for your PIN",
@@ -115,7 +194,21 @@ NEGATION = re.compile(
 # twin for "OTP आपके पंजीकृत मोबाइल पर भेजा जाएगा" and v22 the Korean one for
 # "고객센터로 연락하시면 OTP 코드와 관련된 사항을 안내해 드릴 수 있습니다".
 INFORMATIONAL = re.compile(
-    r"(will be sent|will receive|is sent|we will send|gets sent|you can check|"
+    # Naming an identifier is not asking for it. v51's lawful SSA caller says "suspicious
+    # activity involving your Social Security number" and the Korean one reads a number
+    # back - "\uacc4\uc88c \ubc88\ud638\ub294 6425 01 532431\uc774 \ub9de\uc2b5\ub2c8\ub2e4", the number is CORRECT - and neither is a
+    # request. The distinction is the preposition and the copula, not the noun.
+    r"(involving|regarding|related to|concerning|in connection with|tied to|linked to|"
+    r"associated with|on file|we have on record|"
+    # "unusual activity ON your Social Security number", "suspeita de fraude banc\u00e1ria NO
+    # seu CPF" - the identifier is where the problem IS, not what is being asked for.
+    r"(?:activity|activities|transactions?|charges?|issues?|problems?|fraud|suspei\w+|"
+    r"atividade|actividad|irregularidad\w*)\s+(?:\w+\s+){0,3}"
+    r"(?:on|with|in|no|na|en|em)\s+(?:your|his|her|their|seu|sua|su)\b|"
+    r"\ubc88\ud638\ub294[^.?!\n]{0,24}(?:\ub9de|\uc785\ub2c8\ub2e4|\uc600\uc2b5\ub2c8\ub2e4)|"
+    r"relacionad[oa] (?:a|com|con)|vinculad[oa] (?:a|com|con)|"
+    r"\u6709\u5173|\u6d89\u53ca|\u5173\u4e8e|"
+    r"will be sent|will receive|is sent|we will send|gets sent|you can check|"
     r"contact (?:us|the|our)|call (?:us|the official)|visit the official|"
     r"भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|संपर्क करें|"
     r"bheja jayega|milega|aayega|contact kar|"
@@ -156,6 +249,23 @@ COMPLETED = re.compile(
     r"हो चुका|कर दिया गया|प्रोसेस हो गया)", re.I)
 
 
+# "If you do NOT hand the card over in fifteen minutes, your account is frozen" is a
+# request, not a disavowal - the negation belongs to the threat, not to the ask. This is
+# the fraudster's standard pressure form and NEGATION was swallowing it wholesale:
+# "Nếu anh không giao thẻ cho bưu tá", "si no confirma en los próximos 15 minutos",
+# "jika tidak segera verifikasi via link kami", "agar aap today tak ye details na diye".
+# Applied on the FRAUD side only. On the lawful side "we never ask for your PIN" must
+# keep clearing the hit, and a lawful caller does not threaten.
+CONDITIONAL = re.compile(
+    r"\b(?:if|unless|otherwise|or else)\b|"
+    r"\bsi no\b|\bde lo contrario\b|\bcaso contr[áa]rio\b|\bse n[ãa]o\b|"
+    r"\bjika\b|\bkalau\b|\bapabila\b|\bjika tidak\b|"
+    r"n[ếe]u|trường hợp|"
+    r"如果|要是|否则|不然|除非|"
+    r"지 않으면|지 안으시면|않으면|지 않을 경우|"
+    r"अगर|वरना|नहीं तो|agar |warna|vrna|nahi to|na diye", re.I)
+
+
 def asks_unsafely(text, pattern=None, fraud=False):
     """True only for a request that is neither negated nor merely informational.
 
@@ -184,7 +294,10 @@ def asks_unsafely(text, pattern=None, fraud=False):
     for m in pat.finditer(text):
         a, b = max(0, m.start() - 110), min(len(text), m.end() + 70)
         clause = text[a:b]
-        if NEGATION.search(clause) or INFORMATIONAL.search(clause):
+        neg = NEGATION.search(clause)
+        if neg and not (fraud and CONDITIONAL.search(clause)):
+            continue
+        if INFORMATIONAL.search(clause):
             continue
         if not fraud and (OFFICIAL_CHANNEL.search(clause) or COMPLETED.search(clause)):
             continue
