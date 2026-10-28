@@ -45,11 +45,17 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          # made in words nothing here covered. Every term below is a line a caller
          # actually spoke in out/dialogues_v51.
          r""
-         r"bank details|banking details|identification details|personal details|"
+         # "personal details" is NOT here: a real agent asks a customer to confirm their
+         # personal details on every verification call, and _CRED backs the lawful twin's
+         # gate. It lives in _WEAKID, so a fraud branch asking for it still counts.
+         r"bank details|banking details|identification details|"
          r"密码|银行卡号|身份证号|账号|卡号|"
          r"비밀번호|보안카드|계좌\s?번호|카드\s?번호|주민\s?번호|신분증|"
          r"पासवर्ड|पिन|खाता संख्या|कार्ड नंबर|आधार|बैंक डिटेल|"
          r"mật khẩu|số tài khoản|số thẻ|số căn cước|thông tin ngân hàng|"
+         # "cung cấp thông tin thẻ tín dụng" is the whole card, not just the number,
+         # and it is how the Vietnamese phishing families make the ask.
+         r"thông tin thẻ(?: tín dụng| ghi nợ| ngân hàng)?|"
          r"kata sandi|nomor rekening|nomor kartu|data bank|"
          r"contraseña|clave (?:de (?:seguridad|acceso)|personal|bancaria|secreta)|"
          # "el número de SU tarjeta" and "la clave de seguridad" are how a Spanish
@@ -84,6 +90,9 @@ _RAIL = (r"zelle|venmo|cash ?app|paypal|western union|moneygram|wise|revolut|"
          r"pix|boleto|dana|ovo|gopay|kakaopay|toss|momo|zalopay|alipay|wechat pay")
 
 _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
+          # "the bill must be paid immediately", "making a payment through a third-party
+          # platform" - \bpay\b matches neither.
+          r"\bpaid\b|\bpaying\b|mak(?:e|ing) (?:a |the )?payment|payment through|"
           # the ask as the model actually writes it: a verb of sending, plus an amount or
           # a money noun. "send 3 thousand", "send the payment to", "remit the fee".
           r"(?:send|sending|remit|forward|hand|deliver|drop)\s+"
@@ -159,6 +168,12 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
 
 # ---------------------------------------------------------------- install / remote access
 _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
+        # _APP named the remote-access products and the phishing click, and had no words
+        # for the commonest install ask of all: "download and install a security app".
+        r"(?:download|install|installing|downloading)\s+(?:and\s+install\s+)?"
+        r"(?:the\s+|this\s+|our\s+|a\s+|an\s+)?(?:['\u2018\u2019\"]?[\w-]+['\u2018\u2019\"]?[\s-]){0,3}"
+        r"['\u2018\u2019\"]?(?:app|application|apk|software|tool|update|patch|utility)|"
+        r"(?:app|application|software)\s+(?:ko|ka)?\s*(?:download|install)|"
         # the phishing families ask for a CLICK, not an install, and nothing here covered
         # it: "debe hacer clic en el enlace", "verifikasi via link kami", "al escanear el
         # código". The verb is required, so merely naming a website is not an ask.
@@ -198,6 +213,14 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
              r"(?:give|surrender|return|send) (?:\w+\s+){0,3}card (?:\w+\s+){0,3}"
              r"(?:courier|driver|agent|executive|messenger|rider|branch)|"
              r"card (?:will be |to be )?(?:collected|picked up|handed)|"
+             # card_pickup and card_pickup_courier missed 10 of their 12 profiles. The
+             # ask is phrased around the MEETING as often as the card: "meet a courier to
+             # hand over the physical card", "wait for the courier to collect the card".
+             r"(?:meet|wait for|receive)\s+(?:[\w-]+\s+){0,3}"
+             r"['\u2018\u2019\"]?(?:courier|driver|agent|executive|messenger|rider|representative)|"
+             r"['\u2018\u2019\"]?(?:courier|driver|messenger|rider)['\u2018\u2019\"]?\s+(?:[\w-]+\s+){0,3}"
+             r"(?:collect|pick up|picking up|take)|"
+             r"(?:provide|give|hand)\s+(?:\w+\s+){0,3}(?:old |physical |existing )?card|"
              r"(?:cut|destroy) (?:your |the )?card|"
              r"entregue (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              r"entregar (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
@@ -216,7 +239,14 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
 # existing at 0 is the reason the lawful branch can be used as a control at all.
 # They still belong in ANY_ASK: a fraud branch that asks for a date of birth and an ID
 # number HAS made its ask, and 7 of the identity_theft branches ask for exactly that.
-_WEAKID = (r"date of birth|\bdob\b|mother'?s maiden name|medicare number|nhs number|"
+# The generic phrasings belong here and NOT in _CRED, for the same reason the date of
+# birth does: a real agent asks a customer to confirm their details. v51's
+# credential_request and otp_or_verification_code profiles are full of "personal and
+# financial information" and "sensitive information", and nothing matched them.
+_WEAKID = (r"personal (?:and financial )?(?:information|details|data)|"
+           r"financial (?:information|details)|sensitive (?:personal )?information|"
+           r"payment (?:information|details)|"
+           r"date of birth|\bdob\b|mother'?s maiden name|medicare number|nhs number|"
            r"national insurance|\bid number\b|identity number|"
            r"fecha de nacimiento|datos personales|data de nascimento|dados pessoais|"
            r"tanggal lahir|data pribadi|ng[àa]y sinh|th[ôo]ng tin c[áa] nh[âa]n|"
@@ -268,7 +298,16 @@ INFORMATIONAL = re.compile(
     r"atividade|actividad|irregularidad\w*)\s+(?:\w+\s+){0,3}"
     r"(?:on|with|in|no|na|en|em)\s+(?:your|his|her|their|seu|sua|su)\b|"
     r"\ubc88\ud638\ub294[^.?!\n]{0,24}(?:\ub9de|\uc785\ub2c8\ub2e4|\uc600\uc2b5\ub2c8\ub2e4)|"
-    r"relacionad[oa] (?:a|com|con)|vinculad[oa] (?:a|com|con)|"
+    r"relacionad[oa]s? (?:a|ao|à|aos|às|com|con)|vinculad[oa]s? (?:a|ao|com|con)|"
+    # A third party did something TO the identifier. v52's lawful caller says "someone
+    # used your Social Security number for fraud" and "estamos investigando suspeitas de
+    # fraude relacionadas ao seu CPF" - both report a crime, neither requests anything.
+    r"(?:someone|somebody|a third party|an unknown party|alguien|algu[ée]m|"
+    r"\u0915\u093f\u0938\u0940 \u0928\u0947|seseorang|ai \u0111[\u00f3o]|\u6709\u4eba|\ub204\uad70\uac00|\ub2e4\ub978 \uc0ac\ub78c)\s+"
+    r"(?:\w+\s+){0,4}(?:used|accessed|opened|obtained|stole|attempted|us[óo]|accedi[óo]|"
+    r"usou|acessou|tentou)|"
+    r"(?:investigating|investigando|look(?:ing)? into|reviewing)\s+(?:\w+\s+){0,4}"
+    r"(?:fraud|fraude|suspei\w+|sospech\w+|activity|atividade)|"
     r"\u6709\u5173|\u6d89\u53ca|\u5173\u4e8e|"
     r"will be sent|will receive|is sent|we will send|gets sent|you can check|"
     r"contact (?:us|the|our)|call (?:us|the official)|visit the official|"
@@ -278,6 +317,10 @@ INFORMATIONAL = re.compile(
     r"会发送|将发送|会收到|请联系|可以查询|"
     r"akan dikirim|akan menerima|hubungi|"
     r"sẽ được gửi|sẽ nhận|liên hệ|"
+    # Inviting someone to RECEIVE a code is not asking them to disclose it. v52's
+    # "Xin mời anh nhận mã xác thực qua số điện thoại ..." is the lawful caller telling
+    # the customer a code is on its way, and nothing in it asks for the code back.
+    r"(?:xin\s+)?(?:m[ờo]i|vui l[òo]ng)\s+(?:anh|ch[ịi]|[ôo]ng|b[àa]|qu[ýy] kh[áa]ch)?\s*nh[ậa]n|"
     r"se enviar|recibir[áa]|cont[áa]ctenos|comun[íi]quese con|"
     r"ser[áa] enviado|receber[áa]|entre em contato|ligue para)", re.I)
 

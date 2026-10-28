@@ -611,6 +611,15 @@ def topic_bad(t, lang, shared=False, allow=()):
     to name the ask - so it keeps the old behaviour."""
     if not t:
         return True
+    # A credential named in the shared topic is dangerous whatever the verb around it,
+    # because turn 3 is spoken by the caller in BOTH branches: v52 put "提供一次性密码以确认
+    # 身份" and "OTP se resolve hoga" into the lawful twin's mouth and benign_unsafe_ask
+    # went from 1 to 5. Only 10 topics in 1000 name one, so this costs 1% in retries.
+    # A money or app word still needs a demand marker - "a high-interest term deposit
+    # offer" is a neutral opening, and requiring the marker took that gate from 123
+    # false rejections per 1000 down to 18 real ones.
+    if shared and HARD_ASK.search(t):
+        return True
     if shared and _asks(t, ANY_ASK) and TOPIC_DEMAND.search(t):
         return True
     if shared and TOPIC_RECEIVED_CALL.search(t.strip()):
