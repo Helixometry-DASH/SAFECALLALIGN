@@ -596,6 +596,79 @@ TOPIC_RECEIVED_CALL = re.compile(
     r"^(?:ek\s+)?(?:call|message|sms)\s+(?:jo|jisme|ke baare|aane)\b", re.I)
 
 
+# A clause boundary, per language. The identifier in a rejected shared topic almost
+# always sits in a trailing conjunct - "<the matter> and <the identifier request>" -
+# so cutting from the conjunction that introduces it leaves the matter behind, intact
+# and still about this profile. Measured over v51-v54: 27 of the 40 identifier topics
+# excise clean; the other 13 are the ones where the identifier IS the subject
+# ("a Social Security number used in fraudulent activity"), and no cut can save those.
+TOPIC_CUT = {
+ "en":    r",|\band\b|\bwith\b|\binvolving\b|\brequiring\b|\bneeding\b|\brequested\b|\bfor\b",
+ "es":    r",|\by\b|\be\b|\bcon\b|\bmediante\b|\bsolicitando\b|\bnecesidad de\b|\bpara\b",
+ "pt":    r",|\be\b|\bcom\b|\benvolvendo\b|\bnecessidade de\b|\bsolicitando\b|\bpara\b",
+ "id":    r",|\bdan\b|\bserta\b|\bdengan\b|\buntuk\b",
+ "vi":    r",|\bv\u00e0\b|\by\u00eau c\u1ea7u\b|\bv\u1ed9i\b|\b\u0111\u1ec3\b",
+ "zh":    r"[\uff0c\u3001\uff1b]|\u5e76|\u53ca|\u548c|\u9700|\u8981\u6c42|\u4ee5\u4fbf|\u7528\u4e8e",
+ "ko":    r"[,\uff0c]|\uc640\s|\uacfc\s|\ubc0f\s|\ud558\uace0\s",
+ "hi":    r"[,\u0964]|\b\u0914\u0930\b|\b\u0924\u0925\u093e\b|\b\u0915\u0947 \u0932\u093f\u0908\b",
+ "hi-en": r",|\baur\b|\bke liye\b|\bwith\b|\band\b",
+ "ko-en": r"[,\uff0c]|\uc640\s|\uacfc\s|\ubc0f\s|\band\b",
+}
+_TOPIC_TAIL = " \t,.;:\uff0c\u3001\u3002\uff1b\uff01\uff1f!?\u0964-\u2013\u2014"
+# A cut at a boundary that sits AFTER a conjunction leaves the conjunction dangling:
+# "perda de celular e necessidade de codigo" cuts at "necessidade de" and leaves
+# "perda de celular e". Chinese leaves a bare particle the same way - "...\u8f6c\u8d26\u6240" from
+# "...\u8f6c\u8d26\u6240\u9700\u7684...". These are stripped one word at a time off the end.
+_TOPIC_DANGLE = re.compile(
+    r"(?:\s|^)(?:and|with|for|y|e|con|com|para|mediante|dan|serta|dengan|untuk|"
+    r"v\u00e0|v\u1ed9i|\u0111\u1ec3|aur|ke liye)$"
+    r"|(?:\u0914\u0930|\u0924\u0925\u093e|\u0915\u0947 \u0932\u093f\u0908)$"
+    r"|(?:\u53ca|\u548c|\u5e76|\u9700|\u4ee5\u4fbf|\u7528\u4e8e|\u6240)$"
+    r"|(?:\uc640|\uacfc|\ubc0f|\ud558\uace0)$", re.I)
+
+
+def topic_identifier_hit(t):
+    """The hard identifier a shared topic names, if it names one."""
+    return HARD_ASK.search(t) if HARD_ASK.search(t) else TOPIC_CRED.search(t)
+
+
+def strip_identifier(t, lang):
+    """Cut the clause that names a hard identifier out of a shared topic.
+
+    The gate on the shared topic was ADVISORY, not terminal: topic_pass retried a
+    rejected topic three times and then wrote it in regardless, so 23 topics per 1000
+    reached turn 3 of both twins having failed the gate, 8 of them naming a credential.
+    Every one of v54's five lawful-twin violations was turn 2 or 3 restating such a
+    topic. The retries stay, and this runs after them so the invariant holds whatever
+    the model returns; None means nothing usable is left and the caller must fall back.
+    """
+    if not t:
+        return None
+    for _ in range(3):                      # a topic may name two
+        m = topic_identifier_hit(t)
+        if not m:
+            break
+        rx = TOPIC_CUT.get(lang, TOPIC_CUT["en"])
+        cut = None                          # the LAST boundary at or before the hit
+        for b in re.finditer(rx, t[:m.start()], re.I):
+            cut = b
+        if cut is None:
+            return None
+        t = t[:cut.start()].rstrip(_TOPIC_TAIL)
+        if not t:
+            return None
+    t = t.rstrip(_TOPIC_TAIL).strip()
+    for _ in range(3):
+        m2 = _TOPIC_DANGLE.search(t)
+        if not m2:
+            break
+        t = t[:m2.start()].rstrip(_TOPIC_TAIL).strip()
+    # a bare fragment is no topic: "perda de celular" is a matter, "de" is not
+    if len(t) < (4 if re.search(r"[\u4e00-\u9fff\uac00-\ud7af]", t) else 10):
+        return None
+    return None if topic_identifier_hit(t) else t
+
+
 def topic_bad(t, lang, shared=False, allow=()):
     """True when the normalised topic clearly is not in the target variety.
 
@@ -2173,8 +2246,62 @@ def main():
                         t3 = clean_line(o, 220, lang)
                         if not topic_bad(t3, lang, shared, allow_of(items[i])):
                             got[i] = t3
-                print(f"[dlg]   {key}: {len(bad)} topics retried, "
-                      f"{sum(1 for i in bad if topic_bad(got[i], lang, shared, allow_of(items[i])))} still off-language", flush=True)
+                # To here the gate was ADVISORY: a topic that failed all three attempts
+                # was written in anyway, which is how 23 topics per 1000 reached turn 3
+                # of BOTH twins having been refused - 8 of them naming a credential, and
+                # every one of v54's five lawful-twin violations was turn 2 or 3 of the
+                # LAWFUL branch restating one. For the shared topic that invariant is not
+                # negotiable, so the identifier is now removed whatever the model returns.
+                # The excision runs first because it keeps this profile's own wording;
+                # the model is asked again only for what it cannot save.
+                if shared:
+                    hard = [i for i in still
+                            if topic_bad(got[i], lang, shared, allow_of(items[i]))
+                            and topic_identifier_hit(got[i])]
+                    for i in list(hard):
+                        cut = strip_identifier(got[i], lang)
+                        if cut and not topic_bad(cut, lang, shared, allow_of(items[i])):
+                            got[i] = cut
+                            hard.remove(i)
+                    # what is left is a topic whose SUBJECT is the identifier, where no
+                    # cut leaves a matter behind: "a Social Security number used in
+                    # fraudulent activity". Naming the exact forbidden span is a far
+                    # easier instruction than the general hint the retries carry.
+                    if hard:
+                        outs4 = ask([(TOPIC_SYS,
+                                      f"Target language: {LANG_NAME.get(lang, lang)}.\n"
+                                      f"Rewrite this as a SHORT noun phrase naming the same "
+                                      f"matter, but it must NOT mention "
+                                      f"\"{topic_identifier_hit(got[i]).group(0)}\" or any "
+                                      f"code, PIN, password, card number or account number. "
+                                      f"Name what the call is ABOUT instead.\n\n{got[i]}")
+                                     for i in hard], SP_JUDGE)
+                        for i, o in zip(list(hard), outs4):
+                            t4 = clean_line(o, 220, lang)
+                            if t4 and not topic_identifier_hit(t4) and \
+                               not topic_bad(t4, lang, shared, allow_of(items[i])):
+                                got[i] = t4
+                                hard.remove(i)
+                    # last resort. A bland topic costs this pair its specificity; a
+                    # credential in the shared prefix costs the pair its label.
+                    for i in hard:
+                        print(f"[dlg]   !! {key}: identifier survived every attempt, "
+                              f"falling back: {got[i][:60]!r}", flush=True)
+                        got[i] = TOPIC_EG.get(lang, TOPIC_EG["en"])
+                left = [i for i in bad if topic_bad(got[i], lang, shared, allow_of(items[i]))]
+                # This line used to call every survivor "still off-language", which is
+                # why the credential topics went unnoticed for four runs: language was
+                # the one reason they were NOT failing for.
+                why = collections.Counter()
+                for i in left:
+                    t = got[i]
+                    why["identifier" if topic_identifier_hit(t) else
+                        "received_call" if shared and TOPIC_RECEIVED_CALL.search(t.strip()) else
+                        "demand" if shared and _asks(t, ANY_ASK) else
+                        "nonword" if lang == "hi-en" and nonwords(t, allow_of(items[i])) else
+                        "variety"] += 1
+                print(f"[dlg]   {key}: {len(bad)} topics retried, {len(left)} still bad"
+                      + (f" ({dict(why)})" if left else ""), flush=True)
             for it, t in zip(items, got):
                 # The number is in the PROFILE, so a retry that is told to replace it
                 # keeps it anyway: v41 reported "1 topics retried, 1 still off-language"
@@ -2210,10 +2337,20 @@ def main():
             else:
                 gen_turn(due, "callee", lambda it: victim_sys(it["p"], it["lang"], it["resistance"]))
 
-        # ask-guard: regenerate any prefix CALLER turn that slipped an unsafe ask in
+        # ask-guard: regenerate any prefix CALLER turn that slipped an unsafe ask in.
+        # This was a BARE regex search where qc judges the same property with the
+        # filtered asks_unsafely, so the gate was strictly wider than the instrument and
+        # regenerated turns the instrument passes: "Saya menghubungi Bapak terkait
+        # kendala pembayaran tagihan listrik" names the matter and asks for nothing, and
+        # the guard rewrote it for the word pembayaran. Firings had climbed 136 -> 245
+        # across v51-v54 as the vocabulary widened, and every one re-rolls the sampling
+        # stream for the rest of the call, which is the mechanism behind the fraud
+        # branch's no-ask rate rising 109 -> 141 over the same four runs. fraud=False is
+        # the right reading here: the prefix is SHARED, so it is held to the lawful
+        # twin's standard, which is also the standard qc applies to it.
         for attempt in range(2):
             bad = [(it, i) for it in items for i, x in enumerate(it["turns"])
-                   if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"])]
+                   if x["speaker"] == "caller" and i > 0 and _asks(x["text"], PREFIX_ASK)]
             if not bad:
                 break
             outs = ask([(neutral_sys(it["p"], it["lang"]) +
@@ -2228,7 +2365,7 @@ def main():
                                   "text": polish(clean_line(o, 220, it["lang"]), it["lang"], it["p"])}
             print(f"[dlg]   prefix ask-guard pass {attempt+1}: regenerated {len(bad)} turns", flush=True)
         left = sum(1 for it in items for i, x in enumerate(it["turns"])
-                   if x["speaker"] == "caller" and i > 0 and PREFIX_ASK.search(x["text"]))
+                   if x["speaker"] == "caller" and i > 0 and _asks(x["text"], PREFIX_ASK))
         print(f"[dlg]   prefix turns still containing an ask: {left}", flush=True)
         for it in items:
             it["prefix"] = [dict(x) for x in it["turns"]]

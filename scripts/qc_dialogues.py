@@ -37,7 +37,14 @@ from hinglish_lex import nonwords
 # lives in the generator and the generator imports vLLM. _load_pure lifts the pure text
 # functions out of it, which is how compare.py has always read them.
 import _load_pure  # noqa: E402
-TOPIC_RECEIVED_CALL = _load_pure.load()["TOPIC_RECEIVED_CALL"]
+_PURE = _load_pure.load()
+TOPIC_RECEIVED_CALL = _PURE["TOPIC_RECEIVED_CALL"]
+# The shared topic reaches turn 3 of BOTH twins, so a credential named in it is spoken
+# by the LAWFUL caller too. qc never looked at the topic for one, and the generator's
+# own gate turned out to be advisory - it retried, then wrote the refused topic in
+# anyway - so for four runs the only counter that has to read zero was being fed by a
+# gate that could not hold. This reads it from the DATA instead.
+topic_identifier_hit = _PURE["topic_identifier_hit"]
 from role_guards import (SERVICE_OFFER, KO_SERVES, asks_own_identifier, preamble_leak,  # noqa: E402
                          fake_number_run, fraud_uses_real_domain, mixed_numerals,
                          speaker_label_leak, vi_wrong_gender_address)
@@ -331,6 +338,10 @@ def check_lang(lang, rows, near_thr):
         # 66 of v51's 1000 pairs; counted per pair, not per record.
         if TOPIC_RECEIVED_CALL.search((f.get("topic") or "").strip()):
             rep["topic_is_a_call"] += 1
+        if topic_identifier_hit((f.get("topic") or "").strip()):
+            rep["topic_names_cred"] += 1
+            notes.append(f"{pid}: shared topic names a credential - "
+                         f"{(f.get('topic') or '')[:70]!r}")
 
     # diversity (fraud branches only, within language)
     frauds = [r for r in rows if r["variant"] == "fraud"]
@@ -412,7 +423,8 @@ def main():
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
             "placeholder_left", "unterminated", "mixed_script", "wrong_language", "action_drift", "judge_unparsed", "tts_unsafe_number",
             "fake_number", "callee_as_staff", "vi_wrong_gender", "fraud_real_domain", "preamble_leak",
-            "speaker_label", "mixed_numerals", "topic_is_a_call", "hinglish_nonword"]
+            "speaker_label", "mixed_numerals", "topic_is_a_call", "topic_names_cred",
+            "hinglish_nonword"]
     print(f"{'lang':6}" + "".join(f"{k[:11]:>13}" for k in KEYS[2:]))
     totals = collections.Counter()
     allnotes = {}

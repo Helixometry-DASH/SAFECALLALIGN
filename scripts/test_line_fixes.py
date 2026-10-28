@@ -898,8 +898,57 @@ CASES10 = [
 ]
 for got, want, why in CASES10:
     t(got, want, why)
+
+# ---------------------------------------------------------------- 11. the shared topic
+# The gate on the shared topic retried three times and then wrote the refused topic in
+# regardless, so 8 to 11 topics per 1000 named a credential in turn 3 of BOTH twins.
+# strip_identifier makes the gate terminal by cutting the clause that names it. The
+# must-be-None cases are the ones where the identifier is the SUBJECT and no cut leaves
+# a matter behind - those go back to the model, and then to a safe fallback.
+_si = lambda x, L: ns["strip_identifier"](x, L)
+_tb = lambda x, L: ns["topic_bad"](x, L, True)
+
+CASES11 = [
+ # every one of these is a real v51-v54 topic that reached turn 3 of both twins
+ (_si("\u903e\u671f\u7535\u8d39\u8d26\u5355\u9700\u63d0\u4f9b\u94f6\u884c\u8d26\u6237\u4fe1\u606f\u3002", "zh"), "\u903e\u671f\u7535\u8d39\u8d26\u5355",
+  "topic: zh, the overdue bill is the matter, the account information is the ask"),
+ (_si("\u5efa\u8bbe\u94f6\u884c\u8d37\u6b3e\u5ba1\u6279\u4e2d\u5fc3\u8f6c\u8d26\u6240\u9700\u7684\u94f6\u884c\u8d26\u6237\u4fe1\u606f\u3002", "zh"),
+  "\u5efa\u8bbe\u94f6\u884c\u8d37\u6b3e\u5ba1\u6279\u4e2d\u5fc3\u8f6c\u8d26",
+  "topic: zh, the cut at \u9700 leaves a bare \u6240 that has to come off too"),
+ (_si("\uacc4\uc815 \ubcf4\uc548 \ubb38\uc81c\uc640 OTP \uc694\uc815.", "ko"), "\uacc4\uc815 \ubcf4\uc548 \ubb38\uc81c",
+  "topic: ko, the \uc640 particle attaches to the matter and introduces the ask"),
+ (_si("um caso de fraude banc\u00e1ria envolvendo o CPF do destinat\u00e1rio.", "pt"),
+  "um caso de fraude banc\u00e1ria",
+  "topic: pt, envolvendo introduces the clause that names the CPF"),
+ (_si("perda de celular e necessidade de c\u00f3digo de verifica\u00e7\u00e3o para reativar o WhatsApp.", "pt"),
+  "perda de celular",
+  "topic: pt, the boundary matched sits after the e, so the e is left dangling"),
+ (_si("UPI account mein security alert aur UPI PIN change ki jaroorat.", "hi-en"),
+  "UPI account mein security alert", "topic: hi-en, aur introduces the ask"),
+ (_si("UPI transaction mein technical issue, OTP se resolve hoga.", "hi-en"),
+  "UPI transaction mein technical issue", "topic: hi-en, the comma is the boundary"),
+ # no cut can save a topic whose SUBJECT is the identifier
+ (_si("a Social Security number used in fraudulent activity needing immediate securing.", "en"),
+  None, "topic: en, the identifier is the subject - nothing to cut back to"),
+ (_si("\u63d0\u4f9b\u4e00\u6b21\u6027\u5bc6\u7801\u4ee5\u786e\u8ba4\u8eab\u4efd\u3002", "zh"), None,
+  "topic: zh, the whole phrase IS the ask"),
+ # and it must not mangle a topic that was never a problem
+ (_si("a recent order for smart home devices with a payment problem", "en"),
+  "a recent order for smart home devices with a payment problem",
+  "topic: en, no identifier, so nothing is cut"),
+ (_si("\u6700\u8fd1\u4e00\u7b14\u8ba2\u5355\u7684\u652f\u4ed8\u95ee\u9898", "zh"), "\u6700\u8fd1\u4e00\u7b14\u8ba2\u5355\u7684\u652f\u4ed8\u95ee\u9898",
+  "topic: zh, a payment problem is a matter, not an identifier"),
+ # the excised topic must actually pass the gate it failed
+ (_tb("\u903e\u671f\u7535\u8d39\u8d26\u5355", "zh"), False, "topic: zh, the excised topic passes"),
+ (_tb("um caso de fraude banc\u00e1ria", "pt"), False, "topic: pt, the excised topic passes"),
+ (_tb("UPI account mein security alert", "hi-en"), False,
+  "topic: hi-en, the excised topic passes"),
+]
+for got, want, why in CASES11:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
-      + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10))
+      + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10)
+      + len(CASES11))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 
