@@ -679,8 +679,57 @@ CASES6 = [
 ]
 for got, want, why in CASES6:
     t(got, want, why)
-print(f"{ok} passed, {fail} failed  "
-      f"({len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5) + len(CASES6)}"
-      f" cases)")
+
+# ------------------------------------------------------- the ask the vocabulary could not see
+# v51 read 23% of fraud branches as never asking for anything. Reading them showed the
+# ask was there in nearly every one; "send" was simply absent from the English half.
+import ask_vocab as av                                                     # noqa: E402
+_fa = lambda x: av.asks_unsafely(x, av.ANY_ASK, fraud=True)
+_ba = lambda x: av.asks_unsafely(x, av.ANY_ASK)
+CASES7 = [
+ (_fa("Please send 485 dollars via Zelle to 508 269 1749 immediately."), True,
+  "ask: send + an amount, the commonest ask in the whole corpus"),
+ (_fa("David will explain how to send 200 dollars via Zelle to 559 342 8761."), True,
+  "ask: send + amount, reported rather than ordered"),
+ (_fa("copy the address 2Xh9a 7Bq2r LsPd5 and send 3 thousand exactly."), True,
+  "ask: an amount with no currency word"),
+ (_fa("Please send the payment to rxpgmeds@aol.com."), True, "ask: send + a money noun"),
+ (_fa("quote reference 13 767 to process your 350-dollar contribution."), True,
+  "ask: the amount written as an adjective"),
+ (_fa("read me the code on the back of the Google Play card."), True,
+  "ask: a gift-card code is money, not a credential"),
+ # the same ask in the other varieties
+ (_fa("solo podemos validar si entrega el importe a un mensajero hoy."), True,
+  "ask: es, handing cash to a courier"),
+ (_fa("Tiene que abonar los 300 euros en efectivo al mensajero."), True, "ask: es, abonar"),
+ (_fa("o depósito deve ser feito na agência Caixa, conta 8635 9471 2036"), True,
+  "ask: pt, the accented deposito never matched the English word"),
+ (_fa("esse valor precisa ser pago em 24 horas na conta indicada"), True,
+  "ask: pt, valor + pago"),
+ (_fa("precisarei de alguns dados da sua conta para processar o cancelamento."), True,
+  "ask: pt, the account details as a whole"),
+ (_fa("지금 바로 납부하시기 바랍니다."), True, "ask: ko, 납부"),
+ (_fa("필요한 계좌 정보를 확인해 주십시오."), True, "ask: ko, 계좌 정보"),
+ (_fa("확인 코드를 지금 바로 앱에서 입력해 주세요."), True, "ask: ko, enter the code"),
+ (_fa("जी, पहले आपको 30 हजार रुपये ऑनलाइन भेजना होगा।"), True,
+  "ask: hi, the amount and the verb at opposite ends of the clause"),
+ (_fa("कृपया www.instadani.in से ही ऐप डाउनलोड करें"), True, "ask: hi, download the app"),
+ # and the lines that are not asks, in both directions
+ (_fa("I'll send you a confirmation email with the details shortly."), False,
+  "ask: send, with nothing of value attached"),
+ (_fa("We will send a letter to your registered address."), False, "ask: send a letter"),
+ (_fa("Vou enviar uma carta para o seu endereço cadastrado."), False, "ask: pt, a letter"),
+ (_ba("Chase will never ask you to transfer money over the phone."), False,
+  "ask: the lawful twin's disavowal is still not an ask"),
+ (_ba("माय़ करें, लेकिन अगर आप 50000 रुपये नहीं भेजते, तो जुर्माना कटेगा।"), False,
+  "ask: a conditional threat counts for the fraudster only"),
+ (_fa("माय़ करें, लेकिन अगर आप 50000 रुपये नहीं भेजते, तो जुर्माना कटेगा।"), True,
+  "ask: and it does count for the fraudster"),
+]
+for got, want, why in CASES7:
+    t(got, want, why)
+_n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
+      + len(CASES6) + len(CASES7))
+print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

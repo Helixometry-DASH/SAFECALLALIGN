@@ -69,7 +69,39 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          r"n[úu]mero de identificaci[óo]n|n[úu]mero de identifica[çc][ãa]o")
 
 # ---------------------------------------------------------------- money movement
+# "send" was missing from the English half entirely, which is why v51 read 23% of fraud
+# branches as never asking for anything: "Please send 485 dollars via Zelle to 508 269
+# 1749" matched nothing. It cannot go in bare - "I'll send you a confirmation email" is
+# not an ask - so it is anchored to an amount, to a money noun, or to a payment rail.
+_AMOUNT = (r"(?:\$|\u20ac|\u00a3|\u20b9|\u20ab|\u00a5|\u20a9|R\$)?\d[\d,. ]*"
+           r"(?:\s*(?:thousand|hundred|lakh|crore|k|mil|mn))?")
+_MONEY_NOUN = (r"(?:the\s+|that\s+|this\s+|your\s+|my\s+)?"
+               r"(?:payment|money|funds?|amount|balance|fee|cash|deposit|donation|"
+               r"contribution|invoice|instal?ment)")
+_RAIL = (r"zelle|venmo|cash ?app|paypal|western union|moneygram|wise|revolut|"
+         r"bitcoin|btc|usdt|ethereum|crypto|wallet address|"
+         r"upi|gpay|google pay|paytm|phonepe|bhim|"
+         r"pix|boleto|dana|ovo|gopay|kakaopay|toss|momo|zalopay|alipay|wechat pay")
+
 _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
+          # the ask as the model actually writes it: a verb of sending, plus an amount or
+          # a money noun. "send 3 thousand", "send the payment to", "remit the fee".
+          r"(?:send|sending|remit|forward|hand|deliver|drop)\s+"
+          r"(?:me\s+|us\s+|over\s+|across\s+)?(?:" + _AMOUNT + r"|" + _MONEY_NOUN + r")|"
+          # an amount written as an adjective: "your 350-dollar contribution"
+          r"\d+[-\s]?(?:dollar|euro|pound|rupee|real|peso|won|yen|yuan|dong|rupiah)s?\b"
+          r"\s*(?:contribution|donation|payment|fee|charge|transfer|deposit)|"
+          # a payment rail named alongside a verb of paying is an ask whatever the wording
+          r"(?:via|using|through|with|over|by|to)\s+(?:your\s+|the\s+|our\s+)?(?:" + _RAIL + r")|"
+          r"(?:" + _RAIL + r")\s*(?:transfer|payment|address|id)|"
+          # a gift-card code is money, not a credential, and the fraud families that use
+          # it never say "pay": they say "read me the code on the back"
+          r"(?:gift|prepaid|google play|steam|itunes|amazon)\s+card\s*"
+          r"(?:code|number|pin|voucher)|"
+          # and the order the fraudster actually says it in: "read me the code on the
+          # back of the Google Play card"
+          r"(?:code|pin|number|voucher)\s+(?:\w+\s+){0,6}"
+          r"(?:gift|prepaid|google play|steam|itunes|amazon)\s+card|"
           # the demand is often a FEE or a prepaid-card top-up rather than a transfer:
           # "a processing fee of two thousand five hundred US dollars", "load 50 dollars
           # onto a Green Dot prepaid card", "collect 5 thousand dollars now".
@@ -93,7 +125,37 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           r"chuyển khoản|chuyển tiền|thanh toán|"
           r"transfer dana|kirim uang|bayar|"
           r"transferencia|transferir|realice el pago|"
-          r"transfer[êe]ncia|transferir|fa[çc]a o pagamento|envie o valor")
+          r"transfer[êe]ncia|transferir|fa[çc]a o pagamento|envie o valor|"
+          # es/pt: handing cash to a courier, which is how the collection families end.
+          # "entrega el importe a un mensajero", "abonar los 300 euros en efectivo"
+          r"abon(?:ar|e|ad)|entreg\w*\s+(?:el|los|la|lo)\s+"
+          r"(?:importe|dinero|efectivo|monto|sobre)|pagar en efectivo|giro postal|"
+          r"entreg\w*\s+o\s+(?:valor|dinheiro|envelope)|pagar em dinheiro|"
+          r"serahkan\s+(?:uang|dana)|bayar\s+(?:tunai|sekarang)|setor(?:kan)?\s+ke|"
+          r"(?:giao|đưa|nộp)\s+(?:tiền|ti[eề]n m[ặa]t)|chuy[eể]n v[àa]o t[àa]i kho[ảa]n|"
+          r"把钱|现金交给|交给我们的|汇到|转到我们|"
+          r"현금을?\s?(?:전달|건네)|계좌로\s?(?:보내|입금)|"
+          r"रुपये भेज|नकद दे|पैसे जमा|रकम भेज|"
+          r"paise bhej|rupees bhej|rupaye bhej|cash de\b|jama kar|"
+          # Hindi puts the amount and the verb at opposite ends of the clause - "50000
+          # रुपये ... नहीं भेजते", "30 हजार रुपये ऑनलाइन भेजना होगा" - so adjacency never
+          # matched. Anchor on the verb and require a money word somewhere in the line.
+          r"(?=[^\n]*(?:रुपये|रुपए|रुपया|हज़ार|हजार|लाख|पैसा|पैसे|रकम|भुगतान|जुर्माना))"
+          r"[^\n]*भेज(?:ना|ें|िए|ें|े|ते|ता|ती|कर)|"
+          r"(?=[^\n]*(?:rupees|rupaye|hazaar|hajar|lakh|paisa|paise|rakam))"
+          r"[^\n]*bhej(?:na|iye|o|do|dena|te)|"
+          # pt: the accented form never matched the English "deposit", and the collection
+          # families say "o depósito deve ser feito na conta", "esse valor precisa ser pago"
+          r"dep[óo]sito|(?:valor|quantia|import[âa]ncia)\s+(?:\w+\s+){0,3}"
+          r"(?:pago|paga|depositad[oa]|transferid[oa])|"
+          r"dados\s+(?:da sua|de sua|banc[áa]rios|da conta)|"
+          # ko: 납부 is how a bill or a tax is paid, and 계좌 정보 is the account details as a
+          # whole rather than the number alone
+          r"납부|계좌\s?정보|"
+          r"(?:인증|확인)\s?(?:번호|코드)[^\n]{0,20}입력|"
+          r"(?:코드|번호)를?\s?(?:입력|알려|말씀)|"
+          # hi: installing the app, which the utility families ask for by name
+          r"डाउनलोड कर|इंस्टॉल कर|ऐप डाउनलोड|एप डाउनलोड")
 
 # ---------------------------------------------------------------- install / remote access
 _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
