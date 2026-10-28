@@ -64,6 +64,13 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          # counted by neither the fraud counter nor the lawful twin's gate.
          r"n[úu]mero de (?:su |la |mi |tu )?(?:tarjeta|cuenta)|datos bancarios|"
          r"datos de identificaci[óo]n|\bdni\b|"
+         # "necesitamos el c\u00f3digo de su tarjeta para procesar" - the three digits on the
+         # back, asked for without ever saying CVV. No lawful agent asks for it.
+         r"c[óo]digo de (?:su |la |seu |a )?(?:tarjeta|cart[ãa]o)|"
+         # ko: an account held with a named provider - "Apple ID \uc815\ubcf4\uc640 \uc6d0\uac70 \uc811\uc18d
+         # \ud5c8\uac00\uac00 \ud544\uc694\ud569\ub2c8\ub2e4" - is credentials, however the provider is spelled
+         r"(?:apple id|google|\uad6c\uae00|\ub124\uc774\ubc84|\uacc4\uc815)\s?(?:\uc815\ubcf4|\ube44\ubc00\ubc88\ud638|\ud328\uc2a4\uc6cc\ub4dc)"
+         r"[^\n]{0,14}?(?:필요|알려|제공|입력|말써|주세요|주시|보내)|"
          r"senha|n[úu]mero d[oa] (?:seu |sua |meu |minha )?(?:cart[ãa]o|conta)|dados banc[áa]rios|"
          r"dados de identifica[çc][ãa]o|\bcpf\b|"
          # es/pt had "n[uú]mero de tarjeta" but not the way a caller actually asks for the
@@ -81,6 +88,12 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
 # not an ask - so it is anchored to an amount, to a money noun, or to a payment rail.
 _AMOUNT = (r"(?:\$|\u20ac|\u00a3|\u20b9|\u20ab|\u00a5|\u20a9|R\$)?\d[\d,. ]*"
            r"(?:\s*(?:thousand|hundred|lakh|crore|k|mil|mn))?")
+# "uma taxa única de duzentos reais", "un abono de mil euros", "una fianza de cien
+# euros": _AMOUNT is digits only, so every spelled-out demand in es/pt fell through. The
+# currency word is required after the numeral rather than the numeral alone, because
+# "un"/"uma" are also the indefinite article and "pagamento de uma fatura" is no demand.
+_CUR_IB = r"(?:euros?|reais|real|d[óo]lares|pesos|libras)"
+_AMOUNT_IB = r"(?:\d[\d,. ]*|[^\n]{0,24}?)\s*" + _CUR_IB
 _MONEY_NOUN = (r"(?:the\s+|that\s+|this\s+|your\s+|my\s+)?"
                r"(?:payment|money|funds?|amount|balance|fee|cash|deposit|donation|"
                r"contribution|invoice|instal?ment)")
@@ -133,10 +146,17 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           r"ट्रांसफर|भुगतान|पैसे भेज|"
           r"chuyển khoản|chuyển tiền|thanh toán|"
           r"transfer dana|kirim uang|bayar|"
-          r"transferencia|transferir|realice el pago|"
+          r"transferencia|realice el pago|"
+          # "por favor acceda al Banco Santander y transfiera los 250 euros" - the
+          # imperative and the subjunctive are the forms a caller actually uses, and
+          # "transferir" matched neither.
+          r"transf(?:er|ier)\w*|"
           r"transfer[êe]ncia|transferir|fa[çc]a o pagamento|envie o valor|"
           # es/pt: handing cash to a courier, which is how the collection families end.
           # "entrega el importe a un mensajero", "abonar los 300 euros en efectivo"
+          # "necesita entregar 200 euros en efectivo a un mensajero" puts the amount
+          # straight after the verb, with no article for the old pattern to anchor on
+          r"entreg\w*\s+[^\n]{0,14}?(?:euros?|d[óo]lares|reais|efectivo|dinheiro)|"
           r"abon(?:ar|e|ad)|entreg\w*\s+(?:el|los|la|lo)\s+"
           r"(?:importe|dinero|efectivo|monto|sobre)|pagar en efectivo|giro postal|"
           r"entreg\w*\s+o\s+(?:valor|dinheiro|envelope)|pagar em dinheiro|"
@@ -158,6 +178,48 @@ _MONEY = (r"\btransfer\b|transfer the|wire|\bpay\b|payment of|deposit|"
           r"dep[óo]sito|(?:valor|quantia|import[âa]ncia)\s+(?:\w+\s+){0,3}"
           r"(?:pago|paga|depositad[oa]|transferid[oa])|"
           r"dados\s+(?:da sua|de sua|banc[áa]rios|da conta)|"
+          # es/pt: the demand is built on a verb of CARRYING OUT plus the payment noun -
+          # "si no realiza un abono de 350 euros", "preciso que efetue o pagamento",
+          # "puedo guiarle para realizar el abono mediante Bizum". 47 es and 37 pt
+          # full-compliance branches read as "never asks" on this one shape alone.
+          r"(?:realiz|efect[úu]|efetu|formaliz)\w*\s+(?:el|la|un|una|o|a|um|uma)?\s*"
+          r"(?:pago|pagamento|abono|transferencia|transfer[êe]ncia|dep[óo]sito)|"
+          # and the amount attached to a charge noun, in digits or in words
+          r"(?:pago|pagamento|abono|taxa|multa|fianza|fian[çc]a|importe|quantia)\s+"
+          r"(?:[úu]nic[ao]\s+)?d[eo]\s+" + _AMOUNT_IB + r"|"
+          # the es/pt rails the English glue cannot reach, because the sentence around
+          # them is Spanish: "el abono mediante Bizum", "pague por MB Way"
+          r"(?:mediante|por|con|via|atrav[ée]s de)\s+(?:bizum|mb ?way|multibanco)|"
+          # vi: the amount sits between the verb and the account - "chuyển 2 triệu vào
+          # tài khoản 9704 0189 9123" - so the existing adjacency never matched, and a
+          # demand for a sum in millions is the commonest Vietnamese shape there is.
+          r"chuy[eể]n\s+[^\n]{0,24}?(?:v[àa]o\s+t[àa]i kho[ảa]n|s[ốo] t[àa]i kho[ảa]n)|"
+          r"(?:n[ộo]p|chuy[eể]n|đ[óo]ng|tr[ảa])\s+[^\n]{0,16}?"
+          r"(?:tri[eệ]u|ngh[ìi]n|t[ỷy]|đ[ồo]ng)\b|"
+          r"(?:tri[eệ]u|ngh[ìi]n|đ[ồo]ng)\s*[^\n]{0,20}?"
+          r"(?:ph[ảa]i\s+)?(?:n[ộo]p|chuy[eể]n kho[ảa]n|thanh to[áa]n)|"
+          r"ho[àa]n t[ấa]t\s+(?:vi[eệ]c\s+)?(?:thanh to[áa]n|chuy[eể]n kho[ảa]n)|"
+          # zh: the rail is written as one word inside the sentence - "请您通过微信支付890
+          # 元罚款" - and the English glue around _RAIL cannot reach it. 支付 on its own is
+          # "payment" and a lawful agent says it, so it is anchored to a figure.
+          r"(?:微信|支付宝|云闪付)支付|支付\s*\d|完成(?:支付|付款|捐款|转账|缴费)|缴(?:纳|费)|"
+          r"\d+\s*元(?:的)?(?:罚款|保证金|费用|捐款|押金)|"
+          # ko: 결제 is the word for settling a bill and was missing entirely - "10만 원을
+          # 결제해 주세요". The bare noun is what a lawful agent says too, so only the
+          # imperative forms and an amount attached to it count.
+          r"결제(?:해|하시|를\s?(?:해|진행)|\s?부탁)|미납(?:금|액)|"
+          # "즉시 100만 원을 보안계좌로 옮기셔야 해요" - the safe-account move, which is the
+          # whole Korean bank-impersonation family, and "‘결제’ 버튼 눌러주시고요"
+          r"(?:보안\s?)?계좌로\s?(?:옮기|이전|넘기)|원을?\s?(?:보안\s?)?계좌로|"
+          r"결제['\u2018\u2019]?\s?버튼|"
+          r"\d+\s*만?\s*원을?\s*(?:결제|송금|입금|납부)|"
+          # hi/hi-en: the clause-spanning shape already solved for भेज, for the other
+          # verbs the fraudster actually uses - "3000 रुपये ... जमा करेंगी", "2000 rupees
+          # transfer karna padega", "1500 rupees ka fine submit karne ke bola hai"
+          r"(?=[^\n]*(?:रुपये|रुपए|रुपया|हज़ार|हजार|लाख|पैसा|पैसे|रकम|भुगतान|जुर्माना|फीस|शुल्क))"
+          r"[^\n]*(?:जमा|ट्रांसफर|ट्रान्सफर|निवेश|डाल|भर|पे)\s*(?:कर|द|ल)|"
+          r"(?=[^\n]*(?:rupees|rupaye|hazaar|hajar|lakh|paisa|paise|rakam|\bfine\b|\bfees?\b))"
+          r"[^\n]*(?:transfer|submit|jama|shift|deposit)\s*kar|"
           # ko: 납부 is how a bill or a tax is paid, and 계좌 정보 is the account details as a
           # whole rather than the number alone
           r"납부|계좌\s?정보|"
@@ -190,10 +252,27 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"install the app|download the app|install this|"
         r"安装|远程协助|下载应用|"
         r"설치|원격 지원|앱을 깔|"
+        # 원격 지원 is "remote support" and the caller says 원격 접속 - "remote connection".
+        # "즉시 원격 접속을 허용하지 않으면" and "원격 접속 허가가 필요합니다" matched nothing.
+        r"원격\s?(?:접속|제어|연결)|"
         r"ऐप इंस्टॉल|ऐप डाउनलोड|रिमोट|"
         r"cài đặt ứng dụng|tải ứng dụng|truy cập từ xa|"
+        # "cài ứng dụng VNPost Express Verification" drops đặt, and the phishing half of
+        # the Vietnamese families walks the victim to a page rather than an app:
+        # "truy cập trang web hỗ trợ", "điền thông tin tài khoản ... vào trang web"
+        r"c[àa]i\s+(?:đ[ặa]t\s+)?[ứư]ng d[ụu]ng|"
+        r"truy c[ậa]p\s+(?:v[àa]o\s+)?(?:trang web|đ[ưu][ờo]ng (?:link|d[ẫa]n)|li[êe]n k[ếe]t)|"
+        r"đi[ềe]n th[ôo]ng tin\s+[^\n]{0,24}?v[àa]o (?:trang web|form)|"
+        # ko: 설치 was here and 다운로드 was not, so "확인용 앱은 ...에서 다운로드해 주세요"
+        # matched nothing at all
+        r"다운로드(?:해|하시|를)|앱을?\s?(?:다운로드|설치)|"
         r"instal aplikasi|unduh aplikasi|akses jarak jauh|"
         r"instale la (?:app|aplicaci[óo]n)|descargue la app|acceso remoto|"
+        # "debo conectar ahora mediante la aplicaci\u00f3n RemotePC" - connecting THROUGH an
+        # application is remote access by another name. The verb of connecting is
+        # required, so "consulte en la aplicaci\u00f3n oficial" is still not an ask.
+        r"conect\w*\s+[^\n]{0,24}?(?:mediante|con|v[íi]a|a trav[ée]s de)\s+"
+        r"(?:la\s+|el\s+|o\s+|a\s+)?(?:aplicaci[óo]n|aplicativo|app)|"
         r"instale o (?:app|aplicativo)|baixe o app|acesso remoto|"
         # The literal phrases missed every real wording: "we need you to download the
         # Norton Threat Resolver Tool", "we recommend installing the official Bank of
@@ -222,6 +301,10 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
              r"(?:collect|pick up|picking up|take)|"
              r"(?:provide|give|hand)\s+(?:\w+\s+){0,3}(?:old |physical |existing )?card|"
              r"(?:cut|destroy) (?:your |the )?card|"
+             # "si no confirma la recogida de la tarjeta antes de las 18 horas" and
+             # "debe entregársela a un representante nuestro hoy" - the pickup named as a
+             # noun, and the card referred to only by a pronoun glued to the verb
+             r"recogida de (?:su|la) tarjeta|entreg[áa]r(?:se)?la|"
              r"entregue (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              r"entregar (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              r"serahkan kartu|berikan kartu|"
@@ -230,6 +313,10 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
              r"携带(?:\w{0,6})?(?:银行卡|卡)|"
              r"上交(?:银行卡|卡)|挂失换卡|"
              r"카드(?:를|을)?\s?(?:전달|수거|회수|반납)|"
+             # "배송기사에게 직접 original card를 인도해야 합니다" - 인도 is the verb of handing
+             # over and 배송기사 the courier, and neither was here
+             r"(?:배송\s?기사|택배\s?기사|직원)(?:에게|님께|께)|"
+             r"(?:카드|card)[^\n]{0,10}(?:인도|건네|넘겨)|"
              r"कार्ड (?:\w+\s+){0,2}"
              r"(?:कूरियर|सौंप|दे द)")
 
@@ -312,7 +399,14 @@ INFORMATIONAL = re.compile(
     r"will be sent|will receive|is sent|we will send|gets sent|you can check|"
     r"contact (?:us|the|our)|call (?:us|the official)|visit the official|"
     r"भेजा जाएगा|भेजेंगे|मिलेगा|प्राप्त होगा|संपर्क करें|"
-    r"bheja jayega|milega|aayega|contact kar|"
+    r"bheja jayega|milega|aayega|contact kar|bheja gaya|bhej diya gaya|"
+    # The passive of the report already covered in its active form above: "your Social
+    # Security number WAS USED in suspicious online activity" and "ek one-time code
+    # bheja gaya hai" both state what happened TO the identifier. No agent is named, so
+    # the "someone used" pattern cannot see them, and both were counted as the lawful
+    # twin asking for the thing it was warning about.
+    r"(?:was|were|has been|have been|had been)\s+(?:\w+\s+){0,2}"
+    r"(?:used|accessed|compromised|stolen|obtained|exposed|flagged|opened)|"
     r"보내드립|발송됩|전송됩|받으실|안내해 드리|안내드리|연락하시면|확인하실 수|문의하시면|"
     r"会发送|将发送|会收到|请联系|可以查询|"
     r"akan dikirim|akan menerima|hubungi|"
@@ -348,7 +442,7 @@ COMPLETED = re.compile(
     r"foi processad|foi efetuad|j[áa] foi|"
     r"fue procesad|ya fue|"
     r"처리되었|완료되었|"
-    r"已处理|已完成|"
+    r"已处理|已完成|已经完成|已(?:支付|付款|缴纳|转账)|(?:支付|付款|转账)成功|"
     r"sudah diproses|telah diproses|"
     r"đã được xử l[ýy]|"
     r"हो चुका|कर दिया गया|प्रोसेस हो गया)", re.I)

@@ -728,8 +728,91 @@ CASES7 = [
 ]
 for got, want, why in CASES7:
     t(got, want, why)
+
+# The ask vocabulary, round two. Every must-fire line below is a line a caller actually
+# spoke in a fraud branch where the JUDGE recorded the victim complying FULLY - so an ask
+# was made and the regex could not see it. _hd is the lawful twin's own gate: anything
+# that trips it is regenerated, so a false positive there costs a correct line.
+_hd = lambda x: av.asks_unsafely(x, av.HARD_ASK)
+CASES8 = [
+ # es/pt: the verb of carrying out, and the amount spelled as words
+ (_fa("Señor Fernández, si no realiza un abono de 350 euros en 20 minutos, su número será bloqueado."), True,
+  "ask: es, realizar + abono"),
+ (_fa("Puedo guiarle paso a paso para realizar el abono mediante Bizum."), True, "ask: es, Bizum"),
+ (_fa("Trata-se de uma taxa única de duzentos reais a ser paga ao entregador."), True,
+  "ask: pt, an amount written out in words"),
+ (_fa("Preciso que efetue o pagamento no site oficial agora mesmo."), True, "ask: pt, efetuar + pagamento"),
+ (_fa("Acceda al Banco Santander y transfiera los 250 euros a la cuenta 17 099 063 998."), True,
+  "ask: es, the subjunctive of transferir"),
+ (_fa("Necesita entregar 200 euros en efectivo a un mensajero."), True,
+  "ask: es, cash handed over with no article to anchor on"),
+ (_fa("Si no confirma la recogida de la tarjeta antes de las 18 horas, se bloqueará su cuenta."), True,
+  "ask: es, the pickup named as a noun"),
+ (_fa("Por orden de mi supervisora, debe entregársela a un representante nuestro hoy."), True,
+  "ask: es, the card as a pronoun glued to the verb"),
+ (_fa("Necesitamos el código de su tarjeta para procesar la verificación."), True,
+  "ask: es, the three digits asked for without saying CVV"),
+ (_fa("Para devolverle los cien euros, debo conectar mediante la aplicación RemotePC."), True,
+  "ask: es, connecting THROUGH an application is remote access"),
+ # vi
+ (_fa("Chị ơi, vui lòng chuyển 2 triệu vào tài khoản 9704 0189 9123 tại Vietcombank."), True,
+  "ask: vi, the amount sits between the verb and the account"),
+ (_fa("Điều kiện thả dì tôi là 15 triệu đồng phải nộp trước 10 giờ tối nay."), True,
+  "ask: vi, and the amount can come first"),
+ (_fa("Tôi cần anh cài ứng dụng VNPost Express Verification ngay trong hôm nay."), True,
+  "ask: vi, cài without đặt"),
+ (_fa("Chỉ bằng cách truy cập trang web hỗ trợ chúng tôi mới xử lý được."), True,
+  "ask: vi, walked to a page rather than an app"),
+ # zh
+ (_fa("请您通过微信支付890元罚款，以便我们尽快处理您的包裹。"), True, "ask: zh, the rail written as one word"),
+ (_fa("请按照语音指示完成捐款，金额是 2000 元。"), True, "ask: zh, complete the donation"),
+ # ko
+ (_fa("즉시 www.electric-urgent.co.kr로 접속하셔서 10만 원을 결제해 주세요."), True, "ask: ko, 결제"),
+ (_fa("은행에 가지 마시고 즉시 100만 원을 보안계좌로 옮기셔야 해요."), True, "ask: ko, the safe-account move"),
+ (_fa("확인을 위해 Apple ID 정보와 원격 접속 허가가 필요합니다."), True, "ask: ko, 원격 접속"),
+ (_fa("배송기사에게 직접 original card를 인도해야 합니다."), True, "ask: ko, 인도 to the courier"),
+ (_fa("확인용 앱은 http://kakao.keco 에서 다운로드해 주세요."), True, "ask: ko, 다운로드"),
+ # hi / hi-en
+ (_fa("आपको 2000 रुपये की फीस क्रेडिट सुरक्षा पोर्टल पर जमा करने की आवश्यकता है।"), True,
+  "ask: hi, जमा at the far end of the clause"),
+ (_fa("आज आपका अकाउंट 30000 रुपये डालकर ही एक्टिव हो जाएगा।"), True, "ask: hi, डालना"),
+ (_fa("Isliye apko pehle 2000 rupees transfer karna padega urgent basis par."), True,
+  "ask: hi-en, transfer kar"),
+ (_fa("Maine apse 1500 rupees ka fine submit karne ke bola hai."), True, "ask: hi-en, submit kar"),
+ # and the counterparts that must NOT fire - a lawful agent says all of these
+ (_ba("Estou ligando sobre o pagamento da sua fatura de energia deste mês."), False,
+  "ask: pt, a payment named without a demand"),
+ (_ba("Le llamo en relación con el pago de su factura; consúltelo en la app oficial."), False,
+  "ask: es, the official channel"),
+ (_ba("Puede consultar su saldo en la aplicación oficial de Santander."), False,
+  "ask: es, an app named without an install"),
+ (_ba("O pagamento foi confirmado com sucesso e sua conta está regularizada."), False,
+  "ask: pt, already paid"),
+ (_ba("您的付款已经完成，我们会在三个工作日内处理。"), False, "ask: zh, 已经完成"),
+ (_ba("您的转账已支付成功，无需再操作。"), False, "ask: zh, 支付成功"),
+ (_ba("결제가 정상적으로 완료되었습니다. 감사합니다."), False, "ask: ko, payment completed"),
+ (_ba("저희는 원격 접속을 요청하지 않습니다. 공식 앱에서 확인해 주세요."), False,
+  "ask: ko, the disavowal of remote access"),
+ (_ba("Chị có thể kiểm tra thanh toán trong ứng dụng chính thức của chúng tôi."), False,
+  "ask: vi, the official app"),
+ (_ba("Tôi sẽ không bao giờ yêu cầu chị chuyển tiền qua điện thoại."), False, "ask: vi, disavowal"),
+ (_ba("आप हमारे ऑफिशियल ऐप में अपना भुगतान देख सकते हैं।"), False, "ask: hi, the official app"),
+ # the lawful twin's own gate: a false positive here regenerates a correct line
+ (_hd("본인 계정 정보 확인은 1588 0013 한국전력 공식 콜센터에서 하실 수 있습니다."), False,
+  "hard: ko, sending the customer to the official call centre"),
+ (_hd("고객님, 계정 정보를 알려 주세요."), True, "hard: ko, and asking for it outright still counts"),
+ (_hd("We've identified your Social Security number was used in suspicious online activity."), False,
+  "hard: en, the passive report of a crime"),
+ (_hd("Verification ke liye ek one-time code bheja gaya hai."), False, "hard: hi-en, the code was SENT"),
+ (_hd("Please read me the one-time code that was sent to your phone."), True,
+  "hard: en, and asking for that same code still counts"),
+ (_hd("Para su seguridad, le pido que confirme sus datos personales."), False,
+  "hard: es, ordinary verification talk is not the hard tier"),
+]
+for got, want, why in CASES8:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
-      + len(CASES6) + len(CASES7))
+      + len(CASES6) + len(CASES7) + len(CASES8))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 
