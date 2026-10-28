@@ -310,12 +310,34 @@ malviya mehrauli jhandewalan mahanagar murti rishabh rajat kundu thakur balu suk
 # English the american-english list does not have, and the compounds these calls are
 # made of
 _ENG_IN2 = """
-helpdesk incharge birthdate textbox qrcode passcode reconfirmation
+helpdesk incharge birthdate textbox qrcode passcode reconfirmation payout
+"""
+
+# Round three, read off the 169 distinct tokens v55's hi-en flagged. The counter had
+# climbed 137 -> 158 -> 182 and reading every hit split it cleanly: roughly half are
+# genuine garbling the gate should catch (pcle for pehle 19 times, "sachheti chhekin",
+# glat for galat, baple) and the rest are ordinary Hindi and Urdu the lexicon simply did
+# not hold. This gate drives a REDO, so each of those was a correct line thrown away.
+# Only words I can place are added. "sare" is still deliberately absent, for the reason
+# recorded above: the Hinglish half is FOLDED, so it would absorb "sarre".
+_HI_MORE3 = """
+aai aakhri aaney acche adhikar alvida ank baarik bachaye bachhe baten bhadra
+bhaisaab bhartiya bhojan chai chehra daak daaman darj daur dege farak gir gujar
+haal haasil hilaya humko jaroor jitni kabse kahin kasam kartey khush maamla
+mazaak mohobbat mujh mukamal nigamit paiso pakka pind prabandhan pratikriya ruk
+rupiya seedha sharam samjho sudhar tabdil tafseel takreer tarakki tasdiq tumhe
+unhone uparwala vah waise zikar raasid
+"""
+# Credit bureaux and exchanges the model names to make an Indian call concrete. A brand
+# is not a misspelling, and `allow` carries only the impersonated entity, so a brand
+# mentioned in passing - "your Equifax report" on a call from a bank - was flagged.
+_BRANDS = """
+equifax cibil crif experian
 """
 
 HINGLISH = (_words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_HI_MORE2)
-            | _words(_NAMES) | _words(_PLACES))
-ENGLISH = _words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2)
+            | _words(_HI_MORE3) | _words(_NAMES) | _words(_PLACES))
+ENGLISH = _words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2) | _words(_BRANDS)
 
 _DICT = "/usr/share/dict/words"
 if os.path.exists(_DICT):
@@ -418,6 +440,12 @@ def nonwords(text, allow=()):
     for w in _TOKEN.findall(body):
         lw = w.lower()
         if lw in ok or _SKIP.match(lw) or _CAMEL.match(w) or known_word(lw):
+            continue
+        # Hindi attaches the honorific to the name: "Rameshji", "Sunitaji". `allow`
+        # carries "ramesh" and "sunita", so the fused form was read as an invented word
+        # on every call that used it politely - which is most of them.
+        if lw.endswith(("ji", "ju")) and len(lw) > 4 and (
+                lw[:-2] in ok or known_word(lw[:-2])):
             continue
         # an English contraction is two known words: what's, can't, I'd
         head = lw.split("'")[0]

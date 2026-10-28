@@ -946,9 +946,39 @@ CASES11 = [
 ]
 for got, want, why in CASES11:
     t(got, want, why)
+
+# -------------------------------------------------------- 12. the hi-en lexicon, part 3
+# v55's counter read 182, the highest of five runs, and reading all 169 distinct tokens
+# showed about half were ordinary Hindi and Urdu the lexicon did not hold. Re-measured,
+# v55 is the LOWEST of the five at 5.7%: the rise was the instrument. Each false flag
+# drives a REDO, so it was also throwing correct lines away.
+CASES12 = [
+ (_nw("Kya haal chal hai? Hum khush rahenge."), [],
+  "hinglish: haal and khush are ordinary words"),
+ (_nw("Bhaisaab, mujhe baarik jaankari chahiye, yeh maamla serious hai."), [],
+  "hinglish: bhaisaab, baarik, maamla"),
+ (_nw("Aapka adhikar hai, hum tasdiq karenge aur tafseel bhejenge."), [],
+  "hinglish: Urdu register - adhikar, tasdiq, tafseel"),
+ # the honorific attaches to the name, and `allow` carries the bare name
+ (_nw("Rameshji, aapka account verify karna hai.", "Ramesh Kumar", "Sunita", "HDFC"), [],
+  "hinglish: the -ji honorific fuses to an allowed name"),
+ (_nw("Sunitaji ne confirm kiya hai.", "Ramesh Kumar", "Sunita", "HDFC"), [],
+  "hinglish: -ji on the callee's name"),
+ # a brand mentioned in passing is not the impersonated entity, so allow cannot hold it
+ (_nw("Aapki Equifax report mein ek issue hai."), [],
+  "hinglish: a credit bureau is a brand, not a misspelling"),
+ # and the genuine garbling must still be caught - these drive the redo
+ (_nw("pcle confirm karne ke liye account security ki sachheti chhekin hoga"),
+  ["pcle", "sachheti", "chhekin"], "hinglish: the real garbling still fires"),
+ (_nw("Main card glat se deliver hua hai"), ["glat"], "hinglish: glat for galat"),
+ (_nw("aap check karoge to sarre problem solve ho jayega"), ["sarre"],
+  "hinglish: sare is still absent, so sarre is not absorbed by folding"),
+]
+for got, want, why in CASES12:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
       + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10)
-      + len(CASES11))
+      + len(CASES11) + len(CASES12))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

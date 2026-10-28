@@ -2295,7 +2295,9 @@ def main():
                 why = collections.Counter()
                 for i in left:
                     t = got[i]
-                    why["identifier" if topic_identifier_hit(t) else
+                    # risk_topic is NOT shared and is SUPPOSED to name the ask, so the
+                    # identifier label only means anything for the shared topic.
+                    why["identifier" if shared and topic_identifier_hit(t) else
                         "received_call" if shared and TOPIC_RECEIVED_CALL.search(t.strip()) else
                         "demand" if shared and _asks(t, ANY_ASK) else
                         "nonword" if lang == "hi-en" and nonwords(t, allow_of(items[i])) else
