@@ -6,6 +6,8 @@ ns = load()
 polish, sn, ml, cl, op = (ns["polish"], ns["speakable_numbers"], ns["matter_line"],
                           ns["clean_line"], ns["opener_line"])
 ok = fail = 0
+import random as _rnd
+_R = lambda n: _rnd.Random(n)
 def t(got, want, why):
     global ok, fail
     if got == want: ok += 1
@@ -1049,9 +1051,39 @@ CASES13 = [
 ]
 for got, want, why in CASES13:
     t(got, want, why)
+
+# ----------------------------------------------------------------- 14. names
+# The caller and the victim shared a surname in 148 of v55's 1000 pairs, because the
+# exclusion compared the full name and the first name but never the surname. Splitting
+# the zh/ko/ko-en pools then needed an ordering branch that had never existed, and
+# without it the names came out reversed and spaced - "丽 张" for 张丽.
+_fam = ns["family_name"]
+_giv = ns["given_name"]
+_pick = ns["pick_name"]
+
+CASES14 = [
+ # the family name is the LAST token in most languages, the FIRST in Vietnamese
+ (_fam("Thomas Mitchell", "en"), "Mitchell", "names: en family name is the last token"),
+ (_giv("Thomas Mitchell", "en"), "Thomas", "names: en given name is the first token"),
+ (_fam("Trần Thảo", "vi"), "Trần", "names: vi writes the family name FIRST"),
+ (_giv("Trần Thảo", "vi"), "Thảo", "names: vi given name is the last token"),
+ # CJK names have no space to split on, so the family name is the leading character
+ (_fam("张丽", "zh"), "张", "names: zh family name is the leading character"),
+ (_fam("박소희", "ko"), "박", "names: ko family name is the leading character"),
+ (_fam("박소희", "ko-en"), "박", "names: ko-en behaves as ko"),
+ (_fam("", "zh"), "", "names: an empty name has no family part"),
+ (_fam("Madonna", "en"), "", "names: a single-token Latin name has no family part"),
+ # and the composition order, which is what the two mistakes were
+ (_pick("zh", "female", _R(0)).replace(" ", "") == _pick("zh", "female", _R(0)), True,
+  "names: a zh name carries NO space"),
+ (len(_pick("ko", "male", _R(3))) >= 3, True,
+  "names: a ko name is a surname plus a two-syllable given name"),
+]
+for got, want, why in CASES14:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
       + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10)
-      + len(CASES11) + len(CASES12) + len(CASES13))
+      + len(CASES11) + len(CASES12) + len(CASES13) + len(CASES14))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

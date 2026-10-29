@@ -155,12 +155,17 @@ FIRST_NAMES = {
            "female": ["रीना", "प्रिया", "सुनीता", "अंजलि", "कविता", "नेहा"]},
  "hi-en": {"male": ["Rajesh", "Amit", "Vikas", "Sanjay", "Praveen", "Manish"],
            "female": ["Reena", "Priya", "Sunita", "Anjali", "Kavita", "Neha"]},
- "zh":    {"male": ["张伟", "李强", "王磊", "刘洋", "陈刚", "杨明"],
-           "female": ["王芳", "李娜", "张敏", "刘婷", "陈静", "赵丽"]},
- "ko":    {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진", "강민호"],
-           "female": ["김지은", "이수진", "박민지", "최서연", "정예은", "한소희"]},
- "ko-en": {"male": ["김민준", "이준호", "박성민", "최지훈", "정우진"],
-           "female": ["김지은", "이수진", "박민지", "최서연", "정예은"]},
+ # zh/ko/ko-en held COMPLETE names here with an empty surname list, which capped
+ # them at 12 names and 72 distinct caller-victim pairings - each reused about 30
+ # times over a full 2,145-pair language. The surname is split out below so the two
+ # multiply; these are the GIVEN names only. The six already here are all kept, so
+ # nothing that read well is replaced.
+ "zh":    {"male": ["伟", "强", "磊", "洋", "刚", "明", "军", "鹏", "浩", "杰", "斌", "宇"],
+           "female": ["芳", "娜", "敏", "婷", "静", "丽", "燕", "霞", "玲", "洁", "艳", "琳"]},
+ "ko":    {"male": ["민준", "준호", "성민", "지훈", "우진", "민호", "서준", "현우", "도윤", "지후", "재원", "시우"],
+           "female": ["지은", "수진", "민지", "서연", "예은", "소희", "지우", "하윤", "서아", "유진", "하은", "예린"]},
+ "ko-en": {"male": ["민준", "준호", "성민", "지훈", "우진", "민호", "서준", "현우", "도윤", "지후", "재원", "시우"],
+           "female": ["지은", "수진", "민지", "서연", "예은", "소희", "지우", "하윤", "서아", "유진", "하은", "예린"]},
  "id":    {"male": ["Budi", "Agus", "Dedi", "Rizki", "Hendra", "Joko"],
            "female": ["Siti", "Dewi", "Rina", "Ayu", "Indah", "Fitri"]},
  "es":    {"male": ["Carlos", "Javier", "Miguel", "Andrés", "Luis", "Pablo"],
@@ -174,7 +179,11 @@ SURNAMES = {
  "en": ["Walker", "Bennett", "Harris", "Mitchell", "Carter"],
  "hi": ["शर्मा", "वर्मा", "गुप्ता", "सिंह", "मेहता"],
  "hi-en": ["Sharma", "Verma", "Gupta", "Singh", "Mehta"],
- "zh": [""], "ko": [""], "ko-en": [""],
+ # One character each, as all of these are, which is what lets family_name pull
+ # the surname back out of a name that is written with no space.
+ "zh": ["王", "李", "张", "刘", "陈", "杨", "黄", "赵", "周", "吴", "徐", "孙"],
+ "ko": ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오"],
+ "ko-en": ["김", "이", "박", "최", "정", "강", "조", "윤", "장", "임", "한", "오"],
  "id": ["Santoso", "Wijaya", "Pratama", "Nugroho", "Hidayat"],
  "es": ["García", "Fernández", "López", "Martínez", "Ruiz"],
  "vi": ["Nguyễn", "Trần", "Lê", "Phạm", "Hoàng"],
@@ -300,7 +309,12 @@ def pick_name(lang, gender, rng):
     pool = FIRST_NAMES.get(lang, FIRST_NAMES["en"])
     first = rng.choice(pool.get(gender or "male", pool["male"]))
     sur = rng.choice(SURNAMES.get(lang, [""]))
-    # Vietnamese and Korean put the family name first; Chinese names here are already full
+    # Vietnamese puts the family name first WITH a space; Chinese and Korean put it first
+    # with NO space. This branch did not exist while those three held complete names and
+    # an empty surname list, and without it the split pools came out reversed and spaced
+    # - "丽 张" for 张丽.
+    if lang in ("zh", "ko", "ko-en") and sur:
+        return f"{sur}{first}"
     if lang == "vi" and sur:
         return f"{sur} {first}"
     return f"{first} {sur}".strip()
@@ -834,6 +848,10 @@ def family_name(full, lang):
     zh/ko/ko-en names are a single token, so there is no separate family part and the
     given-name test catches the collision instead."""
     parts = (full or "").split()
+    if lang in ("zh", "ko", "ko-en"):
+        # written with no space to split on, and every surname in the list is one
+        # character, so the family name is the leading character
+        return full[0] if full and len(full) >= 2 else ""
     if len(parts) < 2:
         return ""
     return parts[0] if lang == "vi" else parts[-1]
