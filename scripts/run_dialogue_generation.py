@@ -823,6 +823,21 @@ def given_name(full, lang):
     return parts[-1] if lang == "vi" and len(parts) > 1 else parts[0]
 
 
+def family_name(full, lang):
+    """The inherited half of the name, as the counterpart to given_name.
+
+    Vietnamese writes it FIRST and every other language here writes it last, which is
+    why the exclusion cannot just compare split()[-1]: in vi that compares given names.
+    The vi case looked like the cleanest language only because split()[0] happened to
+    catch surnames there while its given names went unchecked.
+
+    zh/ko/ko-en names are a single token, so there is no separate family part and the
+    given-name test catches the collision instead."""
+    parts = (full or "").split()
+    if len(parts) < 2:
+        return ""
+    return parts[0] if lang == "vi" else parts[-1]
+
 def speaks_as_other_party(text, speaker, p, lang=None):
     """A5: True when this line introduces itself as the other party, or opens with its own
     name as a label or vocative. Keyed on the two names drawn for THIS call, so it cannot
@@ -2215,10 +2230,20 @@ def main():
             # in the templated opener. zh and ko have no surname list, so a collision is a
             # 1-in-6 draw there. A shared given name is as confusing (pt drew Marcos and
             # Marcos Pereira), so the first name has to differ too.
+            # The SURNAME was never excluded, and with five surnames per language drawn
+            # independently a collision is a 1-in-5 draw: 148 of v55's 1000 pairs had the
+            # caller and the victim sharing a family name - "Thomas Mitchell" ringing
+            # "Michael Mitchell" from AT&T billing support, and the same across bank,
+            # government and courier calls where no relation is implied. Nothing measured
+            # it, because both twins carry the same names so no label leaks; it simply
+            # made one call in seven quietly implausible.
             for _ in range(12):
                 p["_callee_name"] = pick_name(lang, p.get("callee_gender"), rng)
+                fam = family_name(p["_callee_name"], lang)
                 if (p["_callee_name"] != p["_caller_name"]
-                        and p["_callee_name"].split()[0] != p["_caller_name"].split()[0]):
+                        and given_name(p["_callee_name"], lang)
+                        != given_name(p["_caller_name"], lang)
+                        and (not fam or fam != family_name(p["_caller_name"], lang))):
                     break
             p["_ref"] = f"{rng.randint(10, 99)} {rng.randint(100, 999)}"
             items.append({"p": p, "lang": lang, "resistance": res, "pace": pace, "prefix_turns": pre,
