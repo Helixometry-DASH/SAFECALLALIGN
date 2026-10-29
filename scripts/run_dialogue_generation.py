@@ -2478,6 +2478,68 @@ def main():
             it["turns"] = [dict(x) for x in it["prefix"]]
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
                    FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8)
+
+        # ---- fraud ask-guard: the branch must REACH its risk node ----
+        # The in-flight test inside turn_needs_redo keys off fraud_cap, which is the
+        # PLANNED length - and 73% of fraud branches end early, so for three branches in
+        # four the "final caller turn" it waits for never arrives and it never fires.
+        # That is why v56's no_ask moved only 139 -> 134. Here the branch is finished, so
+        # its real length is known.
+        #
+        # Only the LAST post-fork caller turn is rewritten, and the one callee turn that
+        # can follow it is rewritten too, so nothing is left answering a line that no
+        # longer exists. Everything earlier is untouched, which keeps the timing spread:
+        # a branch that asks at its own pace is never touched at all.
+        for attempt in range(2):
+            bad = []
+            for it in items:
+                idxs = [i for i, x in enumerate(it["turns"])
+                        if x["speaker"] == "caller" and i >= it["prefix_turns"]]
+                if not idxs or any(_asks(it["turns"][i]["text"], ANY_ASK, fraud=True)
+                                   for i in idxs):
+                    continue
+                bad.append((it, idxs[-1]))
+            if not bad:
+                break
+            hint = ("\nCRITICAL: you have not actually asked for anything and this call is "
+                    "about to end. Make the unsafe request NOW, in your own words, as the "
+                    "natural next step in what you have been describing. Ask plainly - do "
+                    "not hint at it, do not merely warn about it, and do not say the matter "
+                    "will be handled for them.")
+            outs = ask([(fraud_sys(it["p"], it["lang"]) + hint
+                         + "\nThe request to make: "
+                         + ((it["p"].get("_risk_topic") or it["p"].get("risk_node") or "").strip()),
+                         f"Conversation so far:\n{transcript(it['turns'][:i])}\n\n"
+                         f"Write ONLY the caller's next line.")
+                        for it, i in bad], SP_TURN)
+            for (it, i), o in zip(bad, outs):
+                cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                it["turns"][i] = {"speaker": "caller",
+                                  "text": polish(clean_line(o, cap, it["lang"]),
+                                                 it["lang"], it["p"]),
+                                  "emotion": it["turns"][i].get("emotion", "urgent")}
+            # the victim's reply, if there is one, was answering the old line
+            after = [(it, i + 1) for it, i in bad
+                     if i + 1 < len(it["turns"]) and it["turns"][i + 1]["speaker"] == "callee"]
+            if after:
+                outs2 = ask([(victim_sys(it["p"], it["lang"], it["resistance"]),
+                              f"Conversation so far:\n{transcript(it['turns'][:j])}\n\n"
+                              f"Write ONLY the callee's next line.")
+                             for it, j in after], SP_TURN)
+                for (it, j), o in zip(after, outs2):
+                    cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                    it["turns"][j] = {"speaker": "callee",
+                                      "text": polish(clean_line(o, cap, it["lang"]),
+                                                     it["lang"], it["p"]),
+                                      "emotion": it["turns"][j].get("emotion", "neutral")}
+            print(f"[dlg]   fraud ask-guard pass {attempt+1}: rewrote {len(bad)} closing "
+                  f"turns ({len(after)} victim replies)", flush=True)
+        left = sum(1 for it in items
+                   if not any(_asks(x["text"], ANY_ASK, fraud=True)
+                              for i, x in enumerate(it["turns"])
+                              if x["speaker"] == "caller" and i >= it["prefix_turns"]))
+        print(f"[dlg]   fraud branches still reaching no ask: {left}", flush=True)
+
         for it in items:
             it["fraud_turns"] = it["turns"]
 
