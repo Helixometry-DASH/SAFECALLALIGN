@@ -1922,6 +1922,12 @@ def main():
     ap.add_argument("--langs", nargs="+", default=["en"])
     ap.add_argument("--per-lang", type=int, default=0)
     ap.add_argument("--limit", type=int, default=0)
+    # The full run is 2,145 profiles per language and every ask() batches the whole
+    # item list, so without chunking one batch would be 21x the largest ever tested on a
+    # 48GB card, and the single open(out,"w") at the end means a crash at hour 20 loses
+    # the lot. --offset lets the launcher walk the profiles in chunks the size of a
+    # tested run, each written as it finishes and skippable on a restart.
+    ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--max-model-len", type=int, default=4096)
     ap.add_argument("--out-dir", default=os.path.join(HERE, "out", "dialogues"))
     ap.add_argument("--no-emotion", action="store_true", help="skip the per-turn emotion pass")
@@ -2157,10 +2163,19 @@ def main():
         profs = [json.loads(l) for l in open(pf, encoding="utf-8")]
         if args.per_lang:
             profs = profs[:args.per_lang]
+        if args.offset:
+            profs = profs[args.offset:]
         if args.limit:
             profs = profs[:args.limit]
+        if not profs:
+            print(f"[dlg] {lang}: no profiles left at offset {args.offset}, skip")
+            continue
 
-        rng = random.Random(f"{args.seed}:{lang}")
+        # The offset joins the seed only when it is non-zero, so an unchunked run draws
+        # exactly what it drew before. Each chunk is stratified over its own length,
+        # which keeps the pace/resistance/outcome mix inside every chunk rather than
+        # letting one chunk end up all "compliant".
+        rng = random.Random(f"{args.seed}:{lang}" + (f":{args.offset}" if args.offset else ""))
         # STRATIFIED, not sampled. Random choice gave 45 resistant vs 25 compliant over 100
         # pairs, which dragged compliance_level to 76% "none" and left too few calls that
         # actually reach harm (no T_h to learn to warn before).
