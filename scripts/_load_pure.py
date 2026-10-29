@@ -14,7 +14,8 @@ def load():
             "redo_hint", "REDO_FIX",
             "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts",
             "topic_bad", "TOPIC_RECEIVED_CALL", "TOPIC_DEMAND",
-            "strip_identifier", "topic_identifier_hit", "TOPIC_CUT"}
+            "strip_identifier", "topic_identifier_hit", "TOPIC_CUT",
+            "turn_needs_redo", "repeats_own_line", "repeats_number"}
     keep = []
     for n in tree.body:
         if isinstance(n, (ast.Import, ast.ImportFrom)):

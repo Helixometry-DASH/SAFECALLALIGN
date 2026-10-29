@@ -398,3 +398,48 @@ def hi_respell(text):
         at = m.end()
     out.append(one(src[at:]))
     return "".join(out)
+
+# Romanised Hinglish has no fixed spelling, which is exactly why a word the model
+# invents has to be corrected rather than argued with: a hi-en turn gets ONE redo pass,
+# and the model regenerates the same misspelling from the same context, so "pcle" for
+# pehle survived into the final data 19 times in v55 alone. Every entry below was read in
+# context in v53, v54 and v55 before being added, and anything that could be read two
+# ways was left out - "dehke" is either dekhke or de ke, so it stays flagged and the
+# nonword gate keeps driving a redo for it.
+HINGLISH_RESPELL = (
+    ("konfirmation", "confirmation"), ("verifikeshan", "verification"),
+    ("immediatly", "immediately"), ("supervisar", "supervisor"),
+    ("referance", "reference"), ("neareast", "nearest"), ("preppaid", "prepaid"),
+    ("karengae", "karenge"), ("chacking", "checking"), ("jayadah", "jyada"),
+    ("passprt", "passport"), ("sochnay", "sochne"), ("konfirm", "confirm"),
+    ("offical", "official"), ("sachhi", "sahi"), ("jaisay", "jaise"),
+    ("upates", "updates"), ("namber", "number"), ("chcek", "check"),
+    ("phele", "pehle"), ("sorri", "sorry"), ("pcle", "pehle"), ("glat", "galat"),
+    ("geye", "gaye"), ("eski", "iski"), ("mtlb", "matlab"), ("skte", "sakte"),
+    ("skti", "sakti"),
+)
+_HR = {w: r for w, r in HINGLISH_RESPELL}
+_HR_RX = re.compile(r"\b(" + "|".join(w for w, _ in HINGLISH_RESPELL) + r")\b", re.I)
+
+
+def hinglish_respell(text):
+    """Correct the romanised misspellings the model reproduces. hi-en only.
+
+    Hosts are stepped over, as in hi_respell and for a sharper reason here: the fraud
+    branch is SUPPOSED to send the victim to a lookalike domain, so a misspelling inside
+    a host may be the whole point of the line."""
+    def one(seg):
+        def fix(m):
+            w = m.group(0)
+            r = _HR[w.lower()]
+            return r[:1].upper() + r[1:] if w[:1].isupper() else r
+        return _HR_RX.sub(fix, seg)
+
+    out, at, src = [], 0, text or ""
+    for m in _ANYHOST.finditer(src):
+        out.append(one(src[at:m.start()]))
+        out.append(m.group(0))
+        at = m.end()
+    out.append(one(src[at:]))
+    return "".join(out)
+

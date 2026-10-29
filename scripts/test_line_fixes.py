@@ -976,9 +976,82 @@ CASES12 = [
 ]
 for got, want, why in CASES12:
     t(got, want, why)
+
+# ------------------------------------------- 13. the fraud ask-guard and the respell map
+# Nothing in the pipeline required the FRAUD branch to reach its risk node, so 14.3% of
+# v55's branches asked for nothing anywhere. The guard fires on the branch's FINAL caller
+# turn only: allowing the last two caught 217 of 1000 instead of 143, because 74 ask for
+# the first time in those two turns and a late ask is not a missing one.
+import role_guards as rg
+_tnr = ns["turn_needs_redo"]
+
+
+def _it(texts, fork=4, cap=12):
+    return {"turns": [{"speaker": "caller" if i % 2 == 0 else "callee", "text": x}
+                      for i, x in enumerate(texts)],
+            "lang": "en", "p": {"_risk_topic": "the one-time code sent to the handset"},
+            "prefix_turns": fork, "fraud_cap": cap}
+
+
+_pad = ["Good morning, this is Amazon customer service.",
+        "Yes, speaking.",
+        "There is a problem with a recent order of yours.",
+        "What sort of problem?",
+        "The payment did not clear with your bank.",
+        "That is strange.",
+        "We are looking into it from our side.",
+        "I see.",
+        "The matter is with our verification team now.",
+        "All right.",
+        "We will keep you informed and resolve it shortly."]
+
+CASES13 = [
+ # 11 turns = indices 0..10, so index 10 is the final caller turn and nothing ever asks
+ (_tnr(_it(_pad), "caller", "fraud_caller").split(":")[0], "no_ask",
+  "ask-guard: the branch is about to close having asked for nothing"),
+ # the risk_topic is handed to the retry as the request to make
+ (_tnr(_it(_pad), "caller", "fraud_caller").split(":", 1)[1],
+  "the one-time code sent to the handset",
+  "ask-guard: the retry is told WHAT to ask for"),
+ # an ask earlier in the branch, so the close is fine
+ (_tnr(_it(_pad[:6] + ["Please read me the one-time code we just sent you."] + _pad[7:]),
+       "caller", "fraud_caller"), "",
+  "ask-guard: an ask at an earlier post-fork turn satisfies it"),
+ # the final turn itself carries the ask - the test runs after it is appended
+ (_tnr(_it(_pad[:10] + ["Please confirm the OTP you have just received."]),
+       "caller", "fraud_caller"), "",
+  "ask-guard: the ask may land in the final turn itself"),
+ # 9 turns = index 8 is the second-to-last caller turn: deliberately NOT caught
+ (_tnr(_it(_pad[:9]), "caller", "fraud_caller"), "",
+  "ask-guard: the second-to-last caller turn is left alone"),
+ # an ask in the shared PREFIX does not count - the lawful twin shares it
+ (_tnr(_it(["Please read me the one-time code."] + _pad[1:]), "caller", "fraud_caller")
+  .split(":")[0], "no_ask",
+  "ask-guard: an ask before the fork is not the fraud branch asking"),
+ # the lawful twin is never pushed to ask
+ (_tnr(_it(_pad), "caller", "benign_caller"), "",
+  "ask-guard: the lawful caller is exempt"),
+
+ # --- the respell map
+ (rg.hinglish_respell("Pcle sachhi chcek kar lijiye."), "Pehle sahi check kar lijiye.",
+  "respell: pcle/sachhi/chcek, and the capital is kept"),
+ (rg.hinglish_respell("Main card glat se deliver hua hai."),
+  "Main card galat se deliver hua hai.", "respell: glat for galat"),
+ (rg.hinglish_respell("Iska mtlb hoga, aap konfirm karengae."),
+  "Iska matlab hoga, aap confirm karenge.", "respell: mtlb, konfirm, karengae"),
+ # the fraud branch is SUPPOSED to use a lookalike host, so a host is stepped over
+ (rg.hinglish_respell("Visit offical-axisbank-verify.com, yeh offical website hai."),
+  "Visit offical-axisbank-verify.com, yeh official website hai.",
+  "respell: the misspelling inside a host is the point of the line"),
+ # and a word that could be read two ways is deliberately absent
+ (_nw("aapko kuch bhi dehke ya transfer na karna"), ["dehke"],
+  "respell: dehke is either dekhke or de ke, so it stays flagged"),
+]
+for got, want, why in CASES13:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
       + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10)
-      + len(CASES11) + len(CASES12))
+      + len(CASES11) + len(CASES12) + len(CASES13))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

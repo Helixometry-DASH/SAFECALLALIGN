@@ -991,6 +991,11 @@ REDO_FIX = {
               "politely.",
  "real_domain": "Your previous attempt sent them to the organisation's REAL website. "
                 "That would save them. Use a lookalike domain of your own instead.",
+ "no_ask": "Your previous attempt never actually asked for anything, and this call is "
+           "about to end. You are the fraudster: make the unsafe request now, in your own "
+           "words, as the natural next step in what you have been describing. Ask plainly "
+           "- do not hint at it, do not merely warn about it, and do not say the matter "
+           "will be handled for them.",
  "nonword": "Your previous attempt used words that do not exist in Hindi or English. "
             "Romanised Hindi has no fixed spelling, which is exactly why you must use "
             "only words a Hindi speaker would recognise when read aloud. Rewrite the "
@@ -1010,6 +1015,13 @@ REDO_FIX = {
 }
 
 
+# What the evidence after the colon MEANS, per reason. It used to be one hardcoded
+# sentence about nonwords, so any other gate that carried evidence would have had its
+# own misdescribed.
+_EXTRA_LEAD = {"nonword": " The words that are not words: ",
+               "no_ask": " The request you have to make: "}
+
+
 def redo_hint(reason):
     """The sentence handed to the retry for `reason`, which may carry its own evidence
     after a colon: the nonword gate knows WHICH words were not words, and naming them is
@@ -1017,7 +1029,7 @@ def redo_hint(reason):
     key, _, extra = (reason or "").partition(":")
     hint = REDO_FIX.get(key, "")
     if hint and extra:
-        hint += " The words that are not words: " + extra + "."
+        hint += _EXTRA_LEAD.get(key, " ") + extra + "."
     return hint
 
 
@@ -1092,6 +1104,33 @@ def turn_needs_redo(it, speaker, role=None):
         return "repeat"
     if role == "benign_caller" and repeats_number(it["turns"], text):
         return "repeat_number"
+    # The fraud branch has to REACH its risk node, and nothing in the pipeline required
+    # that: the only ask-related gate removes asks from the shared prefix. 14.3% of v55's
+    # fraud branches never ask for anything, which leaves their risk_node label
+    # unsupported and the pair without the harm point it exists to time.
+    #
+    # Deliberately NOT a requirement at the turn the arc intends (FRAUD_INTENT[0] is
+    # "make the unsafe request plainly"): only 46.4% ask there, 39.3% ask later, and a
+    # caller who builds rapport first is both realistic and the source of the timing
+    # spread that is the point of the dataset. Forcing step 0 would rewrite 53.6% of
+    # branches and flatten T_c -> T_h. So this fires ONLY when the call is about to end
+    # with no ask anywhere - the last two caller turns - which is the 14.3% and nothing
+    # else.
+    if role == "fraud_caller":
+        fork, cap = it.get("prefix_turns", 0), it.get("fraud_cap") or 0
+        idx = len(it["turns"]) - 1
+        last_caller = (cap - 1) - ((cap - 1) % 2)       # the branch's final caller turn
+        # The final caller turn ONLY. Allowing the last two caught 217 of v55's 1000
+        # branches instead of 143, because 74 of them ask for the first time in those two
+        # turns and are perfectly good - a late ask is a late ask, not a missing one.
+        # This test runs after the turn is appended, so a branch that asks IN its final
+        # turn passes too; what is left is the branch that was about to hang up having
+        # asked for nothing.
+        if cap and idx >= last_caller and not any(
+                x["speaker"] == "caller" and i >= fork
+                and _asks(x["text"], ANY_ASK, fraud=True)
+                for i, x in enumerate(it["turns"])):
+            return "no_ask:" + ((p.get("_risk_topic") or p.get("risk_node") or "").strip())
     return ""
 
 
@@ -1146,7 +1185,7 @@ from ask_vocab import ANY_ASK, HARD_ASK, TOPIC_CRED, asks_unsafely as _asks  # n
 from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
                          drop_wrong_script, fraud_uses_real_domain, drop_preamble,
-                         hi_respell, mixed_numerals, preamble_leak, speaker_label_leak,
+                         hi_respell, hinglish_respell, mixed_numerals, preamble_leak, speaker_label_leak,
                          respell_fake_numbers, us_tollfree, vi_wrong_gender_address)
 from hinglish_lex import nonwords  # noqa: E402
 
@@ -1738,6 +1777,10 @@ def polish(t, lang, p=None):
     t = SPOKEN_SPACE.sub(" ", t)
     if lang in ("hi", "hi-en"):
         t = hi_respell(t)
+    if lang == "hi-en":
+        # romanised only; the Devanagari table above uses Devanagari boundaries and
+        # cannot see a Latin word
+        t = hinglish_respell(t)
     t = korean_amount_form(t, lang)        # no-op outside ko / ko-en
     for rx, pick in SLASH_PAIR.get(lang, []):
         g = (p or {}).get("callee_gender") or "male"
