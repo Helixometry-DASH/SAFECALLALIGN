@@ -2346,6 +2346,8 @@ def main():
     for lang in args.langs:
         SP_TURN = sp_turn(lang)
         if args.regen_no_ask:
+            # the normal path seeds this further down the loop, past the `continue`
+            rng = random.Random(f"{args.seed}:{lang}:regen")
             regen_no_ask(lang, args.regen_no_ask)
             continue
         pf = os.path.join(HERE, "out", "profiles", f"{lang}.jsonl")
