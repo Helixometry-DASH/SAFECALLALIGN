@@ -1081,9 +1081,54 @@ CASES14 = [
 ]
 for got, want, why in CASES14:
     t(got, want, why)
+
+# ------------------------------------------------- 15. digit grouping (stage 3, class A)
+# A bare 7+ digit run is read by TTS as one cardinal number. 11.9% of the full run's
+# pairs carried one. An AMOUNT must stay a single number, and the repair refuses to write
+# any turn whose digit sequence changed.
+_gd = rg.group_digits
+_rl = rg.regroup_long_digits
+
+CASES15 = [
+ # 3a + 4b = n with the fewest fours, so no group is ever under three
+ (_gd("1234567"), "123 4567", "digits: 7 -> 3+4"),
+ (_gd("12345678"), "1234 5678", "digits: 8 -> 4+4, not the ragged 3+3+2"),
+ (_gd("123456789"), "123 456 789", "digits: 9 -> 3+3+3"),
+ (_gd("1234567890"), "123 456 7890", "digits: 10 -> 3+3+4"),
+ (_gd("12345678901"), "123 4567 8901", "digits: 11 -> 3+4+4, not 3+3+3+2"),
+ (_gd("12345"), "12345", "digits: too short to group"),
+ # identifiers get grouped
+ (_rl("We opened case number 89210547 today."),
+  "We opened case number 8921 0547 today.", "digits: a case number is an identifier"),
+ # amounts do not
+ (_rl("Please transfer 5000000 dong to the account."),
+  "Please transfer 5000000 dong to the account.",
+  "digits: an amount stays one number - unaccented dong"),
+ (_rl("Vui long chuyen 5000000 \u0111\u1ed3ng vao tai khoan."),
+  "Vui long chuyen 5000000 \u0111\u1ed3ng vao tai khoan.",
+  "digits: an amount stays one number - accented \u0111\u1ed3ng"),
+ (_rl("The amount is 1200000 rupiah."), "The amount is 1200000 rupiah.",
+  "digits: rupiah amount untouched"),
+ (_rl("\u8bf7\u652f\u4ed8 5000000 \u5143\u3002"), "\u8bf7\u652f\u4ed8 5000000 \u5143\u3002",
+  "digits: yuan amount untouched"),
+ # a host may carry digits and the fraud branch's lookalike domain is deliberate
+ (_rl("Go to verify-axisbank12345678.com now."),
+  "Go to verify-axisbank12345678.com now.",
+  "digits: a host is not prose"),
+ # already-grouped numbers are left as they are
+ (_rl("Call 800 347 9922 or quote reference 47 402."),
+  "Call 800 347 9922 or quote reference 47 402.",
+  "digits: a grouped number is already speakable"),
+ # and the transform may only ever insert spaces
+ (__import__("re").sub(r"\D", "", _rl("case 89210547 and account 30821476")),
+  "8921054730821476", "digits: nothing but spacing changes"),
+]
+for got, want, why in CASES15:
+    t(got, want, why)
 _n = (len(CASES) + len(CASES2) + len(CASES3) + len(CASES4) + len(CASES5)
       + len(CASES6) + len(CASES7) + len(CASES8) + len(CASES9) + len(CASES10)
-      + len(CASES11) + len(CASES12) + len(CASES13) + len(CASES14))
+      + len(CASES11) + len(CASES12) + len(CASES13) + len(CASES14)
+      + len(CASES15))
 print(f"{ok} passed, {fail} failed  ({_n} cases)")
 sys.exit(1 if fail else 0)
 

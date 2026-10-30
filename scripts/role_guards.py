@@ -422,6 +422,71 @@ _HR = {w: r for w, r in HINGLISH_RESPELL}
 _HR_RX = re.compile(r"\b(" + "|".join(w for w, _ in HINGLISH_RESPELL) + r")\b", re.I)
 
 
+# A bare run of 7+ digits is read by a TTS engine as one cardinal number - "case
+# 89210547" becomes "case eighty-nine million two hundred ten thousand five hundred and
+# forty-seven" - where an identifier has to be spoken in groups. speakable_numbers
+# already turns SEPARATED runs into groups ("8888-9999" -> "8888 9999"); it had no rule
+# for a run that arrives with no separator at all, and 11.9% of the full run's pairs
+# carry one. qc counts them and never rewrites, because qc does not mutate data.
+#
+# An AMOUNT must stay one number: "5000000 dong" is five million dong, not a digit
+# string. The money test uses the same 12-character window qc's long_digit_run uses, so
+# the repair and the counter agree on what an amount is.
+# Defined HERE and imported by qc_dialogues, so the counter and the repair can never
+# disagree about what an amount is - they drifted apart in six separate places once
+# before, which is why ask_vocab exists as one module.
+MONEY_NEAR = re.compile(r"[$\u00a5\u20a9\u20b9\u20ab\u20ac\u00a3]|R\$|Rp|rupiah|rupees?|reais|"
+                        r"euros?|dollars?|d[\u00f3o]lares|pesos|libras|"
+                        # unaccented romanisations reach the text too: dong, won, yuan
+                        r"\u0111\u1ed3ng|\bdong\b|\u0930\u0941\u092a\u092f\u0947|\u5143|\u20a9|\uc6d0|\bwon\b|\u5186|\byuan\b|"
+                        r"\u092f\u0947\u0928|\u0930\u0941\u092a\u092f\u093e|\u0932\u093e\u0916|\u0939\u091c\u093e\u0930|\u4e07|\u5104|\ub9cc\s?\uc6d0|rb\b|ribu|juta",
+                        re.I)
+_MONEY_NEAR = MONEY_NEAR
+_BARE_RUN = re.compile(r"(?<![0-9])[0-9]{7,}(?![0-9])")
+
+
+def group_digits(run):
+    """Threes from the left, with a trailing single digit folded into the group before
+    it: 7 digits give 3+4 rather than 3+3+1, which a reader would stumble over."""
+    # Groups of three or four, never fewer than three, so nothing ends on a stray digit
+    # or two: threes-from-the-left alone gave "851 098 51" for an eight-digit account
+    # number and "88 664 958 91" for an eleven-digit one. Solving 3a + 4b = n with the
+    # fewest fours lands 7 on 3+4, 8 on 4+4, 10 on 3+3+4 and 11 on 3+4+4.
+    n = len(run)
+    if n < 6:
+        return run
+    b = {0: 0, 1: 1, 2: 2}[n % 3]          # how many groups must be four
+    a = (n - 4 * b) // 3                   # the rest are three
+    sizes = [3] * a + [4] * b
+    g, at = [], 0
+    for sz in sizes:
+        g.append(run[at:at + sz]); at += sz
+    return " ".join(g)
+
+
+def regroup_long_digits(text):
+    """Space out every bare 7+ digit identifier, leaving amounts and hosts alone."""
+    def one(seg):
+        out, at = [], 0
+        for m in _BARE_RUN.finditer(seg):
+            near = seg[max(0, m.start() - 12):m.start()] + seg[m.end():m.end() + 12]
+            out.append(seg[at:m.start()])
+            out.append(m.group(0) if _MONEY_NEAR.search(near)
+                       else group_digits(m.group(0)))
+            at = m.end()
+        out.append(seg[at:])
+        return "".join(out)
+
+    # a host is not prose, and the fraud branch's lookalike domain may carry digits
+    out, at, src = [], 0, text or ""
+    for m in _ANYHOST.finditer(src):
+        out.append(one(src[at:m.start()]))
+        out.append(m.group(0))
+        at = m.end()
+    out.append(one(src[at:]))
+    return "".join(out)
+
+
 def hinglish_respell(text):
     """Correct the romanised misspellings the model reproduces. hi-en only.
 
