@@ -415,6 +415,10 @@ HINGLISH_RESPELL = (
     ("offical", "official"), ("sachhi", "sahi"), ("jaisay", "jaise"),
     ("upates", "updates"), ("namber", "number"), ("chcek", "check"),
     ("phele", "pehle"), ("sorri", "sorry"), ("pcle", "pehle"), ("glat", "galat"),
+    # read in context: "main duble CHEK kar lungi", "sachheti CHHEKIN karne ke liye",
+    # "kisi bhi tarah ki CHEKIN", "package sachin CHEAKIN hai" - all the one word.
+    ("cheakin", "checking"), ("chhekin", "checking"), ("chekin", "checking"),
+    ("chek", "check"), ("pacle", "pehle"),
     ("geye", "gaye"), ("eski", "iski"), ("mtlb", "matlab"), ("skte", "sakte"),
     ("skti", "sakti"),
 )
@@ -480,6 +484,33 @@ def regroup_long_digits(text):
     # a host is not prose, and the fraud branch's lookalike domain may carry digits
     out, at, src = [], 0, text or ""
     for m in _ANYHOST.finditer(src):
+        out.append(one(src[at:m.start()]))
+        out.append(m.group(0))
+        at = m.end()
+    out.append(one(src[at:]))
+    return "".join(out)
+
+
+# Two more TTS forms that reached the finished data, both meaning-preserving to repair.
+#
+#   a thousands separator inside an amount - "2,000" - which a speech engine may voice as
+#   a comma. speakable_numbers strips these at generation time; 35 survived anyway.
+#
+#   a reference code whose letters run into its digits - "VERIFY95898", "HDFCBK445788",
+#   "EBAY2025". speakable_numbers splits these too, but its letter run is capped at
+#   {2,5}, so a six-letter prefix was never matched. The cap is 2-8 here.
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
+_CODE_RUN = re.compile(r"\b([A-Z]{2,8})(\d{3,})\b")
+
+
+def tts_respace(text):
+    """Separate a code's letters from its digits and drop thousands separators."""
+    def one(seg):
+        seg = _THOUSANDS.sub("", seg)
+        return _CODE_RUN.sub(lambda m: f"{m.group(1)} {m.group(2)}", seg)
+
+    out, at, src = [], 0, text or ""
+    for m in _ANYHOST.finditer(src):          # a host is not prose
         out.append(one(src[at:m.start()]))
         out.append(m.group(0))
         at = m.end()

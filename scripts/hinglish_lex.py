@@ -335,9 +335,39 @@ _BRANDS = """
 equifax cibil crif experian
 """
 
+# Round four, read off the words still flagged in the 679 hi-en pairs the strict filter
+# dropped. Half of the flags were these: ordinary Hindi the lexicon did not hold, and two
+# BRANDS - pix (Brazil's payment rail, 22 hits) and kotak (a bank). A brand is not a
+# misspelling, and `allow` only carries the impersonated entity, so a payment rail or a
+# bank named in passing had nowhere to be recognised.
+_HI_MORE4 = """
+bachane bachana roop lagayenge lagaye inme inmein shamil banane banaye jindagi
+zindagee rha rhe rhi lac laakh sakti sakta milne milta milti dene lene karnewala
+badle badal bharne bharna chalane chalana nikalne jodne todne rakhne dekhne
+samajhne batane lagta lagti lagne hone jaane aane khone paane
+"""
+# Round five, read in context from the pairs the strict filter still drops. Only words
+# whose meaning was clear in the line are added: "reference number ka ZIKR kiya hai",
+# "chances BADHANE ke liye", "aapki PICHLI complaint", "advisor ke roop mein PESH kar
+# raha hai". The sachheti / sachit / sachhoti cluster is deliberately NOT here - read in
+# context it could be sahi, sachchai or nishchit and guessing would plant an error.
+_HI_MORE5 = """
+zikr badhane badhana pesh pichli pichla pichle tawajjo sachiv jaankaar
+"""
+_ENG_IN3 = """
+num ref reg dept acc amt
+"""
+
+_BRANDS2 = """
+pix kotak paytm phonepe gpay bhim upi rupay imps neft rtgs
+mbway multibanco bizum vnpay momo zalopay dana ovo gopay shopeepay
+"""
+
 HINGLISH = (_words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_HI_MORE2)
-            | _words(_HI_MORE3) | _words(_NAMES) | _words(_PLACES))
-ENGLISH = _words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2) | _words(_BRANDS)
+            | _words(_HI_MORE3) | _words(_HI_MORE4) | _words(_HI_MORE5)
+            | _words(_NAMES) | _words(_PLACES))
+ENGLISH = (_words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2) | _words(_BRANDS)
+           | _words(_BRANDS2) | _words(_ENG_IN3))
 
 _DICT = "/usr/share/dict/words"
 if os.path.exists(_DICT):

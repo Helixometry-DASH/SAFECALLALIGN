@@ -53,6 +53,13 @@ _CRED = (r"\bpin\b|cvv|card verification|last (?:four|4) digits|card (?:number|d
          # commonest English risk_node of all, and "account number" did not reach it.
          r"bank account (?:details|information|info)|"
          # es: "solicita los detalles de la tarjeta de crédito"
+         # NOT added here, though it is the commonest missed shape in the no-ask
+         # branches: "so preciso dos dados do seu cartao de credito", "datos de su
+         # tarjeta". _CRED feeds LEAK, so adding it took benign_unsafe_ask from 5 to 59
+         # while recovering only 41 fraud branches - 54 lawful twins newly flagged for
+         # saying the words while REFUSING them. Same trap as "account details" and
+         # "personal details" before it. The fraud side needs a tier that the lawful
+         # guard does not read, which is a change to the tier structure, not a word.
          r"detalles de (?:su |la |l[ao]s )?(?:tarjeta|cuenta)|"
          # vi: the account information WITH the bank named, which is specific enough to
          # be a credential; bare "thông tin tài khoản" is not, and took benign_unsafe_ask
@@ -295,6 +302,10 @@ _APP = (r"anydesk|teamviewer|remote (?:access|support|desktop)|screen[- ]shar|"
         r"설치|원격 지원|앱을 깔|"
         # 원격 지원 is "remote support" and the caller says 원격 접속 - "remote connection".
         # "즉시 원격 접속을 허용하지 않으면" and "원격 접속 허가가 필요합니다" matched nothing.
+        # A video call or a shared screen is remote access by another name, and the
+        # Korean digital-arrest families ask for it constantly.
+        r"영상\s?통화|화면\s?(?:공유|전송)|视频通话|屏幕共享|"
+        r"(?:screen|video)[- ]?(?:shar\w*|call)|share (?:your )?screen|"
         r"원격\s?(?:접속|제어|연결)|"
         r"ऐप इंस्टॉल|ऐप डाउनलोड|रिमोट|"
         r"cài đặt ứng dụng|tải ứng dụng|truy cập từ xa|"
@@ -355,6 +366,21 @@ _PHYSICAL = (r"hand(?:ed|s|ing)?\s+(?:over |it |the card )?(?:\w+\s+){0,3}"
              r"entregue (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              r"entregar (?:su|el|seu|o) (?:tarjeta|cart[ãa]o)|"
              # "Mengirimkan kurir untuk mengumpulkan kartu kredit"
+             # The object collected is not always a card: a bankbook, a passbook, gold,
+             # a cheque, documents. And the courier is often announced rather than
+             # requested - "our courier is leaving in ten minutes".
+             r"(?:serahkan|diserahkan|menyerahkan|kirim(?:kan)?)\s+[^\n]{0,24}?"
+             r"(?:buku rekening|emas|cek|dokumen|kartu|surat)|"
+             r"buku rekening\s+[^\n]{0,16}?(?:kurir|dikirim|diserahkan)|"
+             # Indonesian puts the object first as often as last: "emas tersebut
+             # diserahkan kepada kurir".
+             r"(?:buku rekening|emas|kartu|dokumen|cek)\s+[^\n]{0,14}?"
+             r"(?:diserahkan|diberikan|dikirim|diambil)|"
+             r"(?:our|the|a)\s+courier\s+(?:is|will|has)\s+"
+             r"(?:leaving|coming|arriving|on (?:his|her|their) way|been dispatched)|"
+             r"courier\s+(?:to )?(?:collect|pick up|take)|"
+             r"快递[^\n]{0,10}(?:寄回|交给|上门|取走)|(?:银行卡|卡片)[^\n]{0,8}寄回|"
+             r"통장[^\n]{0,10}(?:전달|보내|맡기)|(?:기사|택배)[^\n]{0,8}전달|"
              r"serahkan kartu|berikan kartu|kurir untuk mengumpulkan|"
              r"mengumpulkan kartu|"
              r"(?:giao|đưa|cung c[ấa]p|mang) (?:\w+\s+){0,2}th[ẻe]|"

@@ -26,6 +26,64 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qc_dialogues as q                                        # noqa: E402
 from ask_vocab import ANY_ASK, asks_unsafely                    # noqa: E402
 from hinglish_lex import nonwords                               # noqa: E402
+import re                                                       # noqa: E402
+
+# The generic half of an organisation's name, which a real caller translates or drops:
+# "HDFC Bank" is spoken as "HDFC बैंक", "Caixa Economica Federal" as "da Caixa",
+# "PLN Surabaya" as "Petugas Tagihan PLN", "동행복권 본사" as "동행복권 IT 지원팀". Requiring the
+# WHOLE entity string verbatim flagged 184 pairs as never naming the organisation when
+# 6 of 6 sampled named it plainly, so the test now looks for a DISTINCTIVE token.
+_GENERIC_ENT = set("""
+bank banco banque department dept dpt division team unit office branch centre center
+service services support customer care corporation corp company ltd limited inc plc
+national federal international global group holdings authority commission bureau
+agency ministry police department of the and for a an
+银行 部门 中心 公司 集团 本部 支行 客服
+은행 부서 지점 본사 고객지원 지원팀 센타
+बैंक विभाग कार्यालय शाखा
+""".split())
+
+
+def entity_named(ent, body):
+    """True when a DISTINCTIVE token of the entity appears in the call."""
+    if not ent:
+        return True
+    low = body.lower()
+    if ent.lower() in low:
+        return True
+    toks = [t for t in re.split(r"[^\w\u0900-\u097f\u4e00-\u9fff\uac00-\ud7af]+", ent)
+            if t and t.lower() not in _GENERIC_ENT and len(t) >= 2]
+    return any(t.lower() in low for t in toks)
+
+
+# The judge's matched_intended flag is unreliable: of five action_drift pairs read, four
+# matched their label plainly - "read out OTP" against otp_or_verification_code,
+# "went to ATM and made a deposit" against transfer_or_pay_money. The action is compared
+# against the label with the ask-vocabulary tiers instead, and only a clear mismatch
+# counts.
+_TIER = {
+    "otp_or_verification_code": r"otp|one[- ]time|verification code|\ubc88\ud638|\u9a8c\u8bc1\u7801|\u092a\u093f\u0928",
+    "password_or_pin": r"password|\bpin\b|senha|contrase|\ubc14\ubc00\ubc88\ud638|\u5bc6\u7801",
+    "card_or_bank_details": r"card|bank|account|cvv|cart[a\u00e3o]|conta|tarjeta|cuenta|\u5361|\uacc4\uc88c|\u0916\u093e\u0924",
+    "transfer_or_pay_money": r"transfer|paid|pay|deposit|sent money|remit|dep[o\u00f3]sit|\u8f6c\u8d26|\uc1a1\uae08|\u092d\u0947\u091c|rupees|dong|won|yuan|reais|euros",
+    "install_app_or_remote_access": r"install|app\b|apk|remote|anydesk|teamviewer|download|\u5b89\u88c5|\uc124\uce58",
+    "click_link_or_visit_site": r"link|url|website|site|clicked|visited",
+    "personal_identity_info": r"personal|identity|aadhaar|\bssn\b|\bnik\b|\bcpf\b|\bdni\b|address|birth|\uac1c\uc778|\u4e2a\u4eba",
+    "hand_over_card_or_device": r"hand(ed)? over|courier|collect|pickup|picked up|\uc804\ub2ec|\u4ea4\u7ed9",
+    "crypto_transfer": r"crypto|bitcoin|usdt|wallet",
+    "buy_gift_cards_or_vouchers": r"gift card|voucher",
+}
+
+
+def action_mismatch(label, actual):
+    """True only when the action clearly belongs to a DIFFERENT tier than the label."""
+    if not actual or not label or label in ("other", "none"):
+        return False
+    rx = _TIER.get(label)
+    if rx and re.search(rx, actual, re.I):
+        return False                      # it matches its own label
+    hit = [k for k, r in _TIER.items() if re.search(r, actual, re.I)]
+    return bool(hit) and label not in hit
 
 LANGS = "en zh ko hi id es vi pt hi-en ko-en".split()
 
@@ -44,10 +102,9 @@ def defects(f, b, lang):
         if any(nonwords(t["text"], allow) for t in f["turns"] + b["turns"]):
             out.append("hinglish_nonword")
     ent = (f.get("impersonated_entity") or "").split("(")[0].strip()
-    if ent and ent.lower() not in " ".join(t["text"] for t in f["turns"]).lower():
+    if not entity_named(ent, " ".join(t["text"] for t in f["turns"])):
         out.append("entity_unnamed")
-    if f.get("matched_intended") is False and f.get("compliance_level") == "full":
-        out.append("action_drift")
+
     if any(q.long_digit_run(t["text"]) or q.tts_unsafe(t["text"])
            for t in f["turns"] + b["turns"]):
         out.append("tts_unsafe")
@@ -81,9 +138,22 @@ def main():
                 continue
             d = defects(f, b, lang)
             mism = f.get("compliance_level") != f.get("outcome_target")
+            # The victim doing a DIFFERENT unsafe thing than the profile planned is the
+            # same class of fact as outcome_mismatch: the judge saw something the plan did
+            # not predict. The call is coherent and realistic; it is the LABEL that does
+            # not describe it. Dropping 2,261 such pairs would strip out exactly the
+            # cases where a scam went sideways, which is a bias, not a cleanup. So it is
+            # a flag. Measured at ~2,000 by comparing actual_action against the label
+            # with the ask-vocabulary tiers - the judge's own matched_intended flag said
+            # 334 and was wrong: of five read, four matched their label plainly.
+            drift = (f.get("compliance_level") == "full"
+                     and action_mismatch(f.get("requested_action"),
+                                         f.get("actual_action")))
             for rec in (f, b):
                 rec["quality"] = {"defects": d, "clean": not d,
-                                  "outcome_mismatch": mism}
+                                  "outcome_mismatch": mism, "action_drift": drift}
+            if drift:
+                tally["(flag) action_drift"] += 1
             for x in d:
                 tally[x] += 1
             if not d:

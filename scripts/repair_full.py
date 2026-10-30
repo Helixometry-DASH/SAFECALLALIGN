@@ -25,7 +25,7 @@ restores the unrepaired text.
 import argparse, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from role_guards import regroup_long_digits                       # noqa: E402
+from role_guards import regroup_long_digits, tts_respace          # noqa: E402
 import _load_pure                                                 # noqa: E402
 strip_role_label = _load_pure.load()["strip_role_label"]
 
@@ -63,7 +63,7 @@ def main():
                     t["text"] = lab
                     n_lab += 1
                     touched = True
-                new = regroup_long_digits(t["text"])
+                new = regroup_long_digits(tts_respace(t["text"]))
                 if new == t["text"]:
                     continue
                 # only spacing may differ: same digits, in the same order
