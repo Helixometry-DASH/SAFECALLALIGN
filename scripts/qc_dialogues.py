@@ -211,16 +211,38 @@ def jac(a, b):
 
 
 def check_lang(lang, rows, near_thr):
-    pairs = collections.defaultdict(dict)
+    # One record per (pair_id, variant) was a DICT, so a repeated pair_id overwrote the
+    # earlier record instead of being noticed: 67 of English's 2145 pair_ids carry four
+    # records because out/profiles/en.jsonl reuses 83 profile_ids for genuinely different
+    # scenarios (USCIS/$1,200 and CBP/$500 are both en_immigration_embassy_0022). The
+    # overwrite made incomplete_pair read 0 while silently dropping 134 en records from
+    # every per-pair check below - 598 across the ten languages. Every verification run
+    # used --limit 100 and the duplicates all sit past profile 100, so none of them could
+    # ever have shown it.
+    #
+    # The records are sound: siblings are written fraud-then-benign consecutively, so the
+    # i-th fraud and the i-th benign under one pair_id are each other's twin. They are
+    # zipped back together here, every record is checked, and the collision is counted.
+    grouped = collections.defaultdict(lambda: collections.defaultdict(list))
     for r in rows:
-        pairs[r["pair_id"]][r["variant"]] = r
+        grouped[r["pair_id"]][r["variant"]].append(r)
 
+    pairs = []
     rep = collections.Counter()
     notes = []
+    for pid, pr in grouped.items():
+        fl, bl = pr.get("fraud", []), pr.get("benign", [])
+        if len(fl) > 1 or len(bl) > 1:
+            rep["duplicate_pair_id"] += 1
+            notes.append(f"{pid}: {len(fl)} fraud + {len(bl)} benign records share this "
+                         f"pair_id - the profile_id is reused for different scenarios")
+        for i in range(max(len(fl), len(bl))):
+            pairs.append((pid, {"fraud": fl[i] if i < len(fl) else None,
+                                "benign": bl[i] if i < len(bl) else None}))
     rep["pairs"] = len(pairs)
     rep["records"] = len(rows)
 
-    for pid, pr in pairs.items():
+    for pid, pr in pairs:
         f, b = pr.get("fraud"), pr.get("benign")
         if not f or not b:
             rep["incomplete_pair"] += 1; notes.append(f"{pid}: missing sibling"); continue
@@ -417,7 +439,8 @@ def main():
     args = ap.parse_args()
 
     KEYS = ["pairs", "records", "incomplete_pair", "prefix_mismatch", "length_mismatch",
-            "alternation_bad", "empty_turn", "role_prefix_leak", "narration_leak",
+            "duplicate_pair_id", "alternation_bad", "empty_turn", "role_prefix_leak",
+            "narration_leak",
             "benign_unsafe_ask", "benign_disowns_ask", "fraud_no_hard_ask", "fraud_no_ask_at_all", "wrong_script",
             "long_digit_run",
             "entity_unnamed", "near_dup_fraud", "over_duration", "fraud_not_completed",
@@ -446,7 +469,8 @@ def main():
     print(f"\n{'TOTAL':6}" + "".join(f"{totals[k]:>13}" for k in KEYS[2:]))
     print(f"\npairs={totals['pairs']} records={totals['records']}")
     bad = sum(totals[k] for k in ("incomplete_pair", "prefix_mismatch", "length_mismatch",
-                                  "alternation_bad", "empty_turn", "role_prefix_leak"))
+                                  "alternation_bad", "empty_turn", "role_prefix_leak",
+                                  "duplicate_pair_id"))
     print(f"STRUCTURAL defects: {bad}  (must be 0)")
     print(f"benign_unsafe_ask={totals['benign_unsafe_ask']} (must be 0)  "
           f"fraud_no_hard_ask={totals['fraud_no_hard_ask']}  "
