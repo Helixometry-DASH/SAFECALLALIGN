@@ -136,7 +136,13 @@ manipulation_tactics:
 requested_action:
   [otp_or_verification_code, transfer_or_pay_money, card_or_bank_details,
    password_or_pin, install_app_or_remote_access, click_link_or_visit_site,
-   personal_identity_info, buy_gift_cards_or_vouchers, crypto_transfer, none, other]
+   personal_identity_info, buy_gift_cards_or_vouchers, crypto_transfer,
+   hand_over_card_or_device, none, other]
+# hand_over_card_or_device was ADDED after the full run: card_pickup_courier is a
+# declared fraud_type and ~85 profiles are the courier who collects the physical card or
+# device, which none of the other ten values describes - so there was nothing correct for
+# the generator to write and it invented "card_pickup", "hand_over_physical_card",
+# "카드 반납" and "将卡片交给快递员" instead. See scripts/normalise_action.py.
 
 # ---------------------------------------------------------------------------
 # AXIS E — compliance_level

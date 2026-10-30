@@ -531,7 +531,19 @@ OFFICIAL_CHANNEL = re.compile(
     # a NAMED app is the organisation's own: "Flipkart app", "BSNL ऐप", "네이버쇼핑 앱".
     # A capitalised brand token is required, so a bare "the app" does not qualify.
     r"\b[A-Z][A-Za-z0-9]{2,}\s{0,2}(?:app|aplicativo|aplicaci[óo]n|aplikasi|"
-    r"ứng dụng|ऐप|एप्प|앱|应用))", re.I)
+    r"ứng dụng|ऐप|एप्प|앱|应用)|"
+    # Telling someone to sign in to THEIR OWN account and look is the safe action, and
+    # saying so is most of what the lawful twin is for. 152 lawful turns carry a login
+    # word and the exclusions already clear 151; the one that slipped through was the
+    # romanised Hinglish form "website par login karke check karein", which none of the
+    # phrasings above reach - the noun comes before the qualifier and there is no brand
+    # token to anchor on.
+    r"(?:website|site|portal|web|app|ऐप)\s*(?:par|pe|me|mein|en|pada)\s*"
+    r"(?:ja ?kar|jaakar|login|log ?in|sign ?in|check)|"
+    r"(?:login|log ?in|sign ?in)\s*(?:kar ?ke|karke|hokar|kijiye|karein|kare)|"
+    # an identifier being SEARCHED FOR is not one being asked for:
+    # "분실된 신분증을 수배 중입니다" - we are tracing the lost ID card.
+    r"(?:분실|도난|위조)된\s*[^.!?]{0,14}(?:수배|추적|조사|확인)\s*중)", re.I)
 
 # A statement that something HAS happened is not a request for it to happen.
 COMPLETED = re.compile(
