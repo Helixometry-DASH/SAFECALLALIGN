@@ -193,8 +193,14 @@ def caller_turns(rec):
     around each hit, and joining the turns first let a negation from a DIFFERENT turn
     clear the hit: v40's hi_customer_service_0004 said "Bank of Baroda ने कभी ... माँगी
     है" - the safety warning with its negation dropped, so it states that the bank HAS
-    asked - and the joined body read clean because a later turn happened to say नहीं."""
-    return [t.get("text", "") for t in rec["turns"] if t.get("speaker") == "caller"]
+    asked - and the joined body read clean because a later turn happened to say नहीं.
+
+    Turn 0 is EXCLUDED. It is built from the OPENER template, not written by the model,
+    so it cannot carry a model-authored ask - and it does carry the caller's job title,
+    which in zh_sim_swap_0008 is "账号安全顾问", an account security advisor. The gate read
+    that job title as the lawful twin asking for an account."""
+    return [t.get("text", "") for i, t in enumerate(rec["turns"])
+            if t.get("speaker") == "caller" and i > 0]
 
 
 def caller_body(rec):

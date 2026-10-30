@@ -1,7 +1,13 @@
 # SAFECALLALIGN — real-entity bank (for realism; researched per region).
 # Scammers IMPERSONATE these real entities; no wrongdoing by them is implied (see DISCLAIMER).
-# RULE: real NAMES + native currency are used for realism; real WORKING phone numbers,
-# URLs, download links, and account numbers are NEVER used (always placeholder/fake).
+# RULE: real NAMES + native currency are used for realism.
+#
+# This file lists NAMES ONLY - it holds no phone numbers, and never did. Numbers in the
+# dialogues are written by the generating model, in full, because the transcripts are
+# rendered to speech; a gate rejects obviously-invented runs such as sequential digits, so
+# they are deliberately plausible and may coincide with a real line. The earlier wording
+# here - that real working phone numbers, URLs and account numbers are NEVER used and are
+# always placeholders - was not accurate. See the README for the corrected statement.
 
 currency:
   en: {code: USD, symbol: "$"}

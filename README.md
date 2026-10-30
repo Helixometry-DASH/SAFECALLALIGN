@@ -30,8 +30,25 @@ tests/
 For realism, dialogues reference **real organisation names** (banks, agencies, couriers, apps,
 platforms) and native currency, because scammers impersonate real institutions. **These names
 appear only as the entities that fraudsters *impersonate*; no wrongdoing, affiliation, or
-endorsement by any named organisation is implied.** No real working phone numbers, URLs, links,
-or account numbers are included — those are always placeholders. See `configs/entities.yaml`.
+endorsement by any named organisation is implied.**
+
+### Numbers in the dialogues are not placeholders
+
+**Do not dial any number in this dataset.** Every number is written out in full, because these
+transcripts are rendered to speech and a spoken `[PHONE NUMBER]` teaches nothing. They are
+produced by the generating model, and a gate rejects obviously-invented runs such as sequential
+digits — so the numbers are deliberately *plausible*, and some may coincide with a real
+telephone line, including a real organisation's support number. None has been checked against
+any register, in either direction.
+
+Account and card numbers, references, case and order numbers, OTPs and PINs are likewise
+model-written, and are not drawn from or validated against any real record. URLs spoken by the
+fraudulent sibling are invented lookalike domains; those spoken by the lawful sibling are the
+organisations' real public domains. See `configs/entities.yaml`.
+
+Earlier versions of this file and of `configs/entities.yaml` claimed that no real working phone
+numbers or account numbers were included and that all were placeholders. That was not accurate
+and has been corrected here.
 
 ## Relation to prior work
 Builds on the TeleAntiFraud taxonomy but extends it from Chinese detection to a

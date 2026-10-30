@@ -450,6 +450,26 @@ NEGATION = re.compile(
 # twin for "OTP आपके पंजीकृत मोबाइल पर भेजा जाएगा" and v22 the Korean one for
 # "고객센터로 연락하시면 OTP 코드와 관련된 사항을 안내해 드릴 수 있습니다".
 INFORMATIONAL = re.compile(
+    # A report that the identifier was MISUSED is a warning, not a request. The lawful
+    # twin exists to say this: "we noticed unauthorized use of your Social Security
+    # Number", "Identificamos uma compra fraudulenta no seu CPF". The passive "was used"
+    # was already here; these are the active forms, where the misuse is the OBJECT and
+    # the identifier only modifies it. 7 of the 9 lawful-twin flags over the full
+    # 21,450-pair run were this shape.
+    r"(?:unauthoriz|unauthoris|fraudulent|suspicious|illegal|improper)\w*\s+"
+    r"(?:\w+\s+){0,2}(?:use|usage|activity|access|transaction|purchase|charge)|"
+    r"(?:noticed|detected|identified|flagged|found|observed|reported)\s+"
+    r"(?:\w+\s+){0,3}(?:unauthoriz|unauthoris|fraudulent|suspicious|misuse)|"
+    # es/pt: the fraud is the noun and the identifier hangs off it with no/em
+    r"(?:compra|transa[c\u00e7][ãa]o|cobran[c\u00e7]a|opera[c\u00e7][ãa]o|movimiento|cargo)\s+"
+    r"(?:\w+\s+){0,2}(?:fraudulent|suspeit|sospechos|irregular)\w*|"
+    r"uso\s+(?:\w+\s+){0,2}(?:indevido|fraudulento|no autorizado|n[ãa]o autorizado)|"
+    # The identifier as a mere ATTRIBUTE of the record under discussion - "a prize
+    # associado ao seu CPF", "the account vinculado a su tarjeta". It says WHICH record
+    # the call is about and asks for nothing. The English "associated with" was already
+    # covered; the Romance forms were not.
+    r"(?:associad|asociad|vinculad|ligad|relacionad)[oa]s?\s+"
+    r"(?:ao?s?|[àa]s?|com|al|con|a)\s|"
     # Naming an identifier is not asking for it. v51's lawful SSA caller says "suspicious
     # activity involving your Social Security number" and the Korean one reads a number
     # back - "\uacc4\uc88c \ubc88\ud638\ub294 6425 01 532431\uc774 \ub9de\uc2b5\ub2c8\ub2e4", the number is CORRECT - and neither is a

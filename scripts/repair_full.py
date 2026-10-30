@@ -10,6 +10,12 @@ it is written - and each repair verifies that for every record it touches.
            pairs carry one. Amounts are left alone, and the check below refuses to write
            a record whose digit sequence changed.
 
+  label    A literal "Caller:" transcript prefix that got past strip_role_label in the
+           generator - 3 turns in 42,900, all hi-en. role_prefix_leak is a STRUCTURAL
+           defect and has to read 0. The generator's own strip_role_label is reused, so
+           the repair and the gate cannot disagree; it leaves "My caller: the manager
+           said no" alone because the label has to lead the line.
+
 out/dialogues_full/parts/ is never touched, so re-running scripts/assemble_full.py
 restores the unrepaired text.
 
@@ -20,6 +26,8 @@ import argparse, json, os, re, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from role_guards import regroup_long_digits                       # noqa: E402
+import _load_pure                                                 # noqa: E402
+strip_role_label = _load_pure.load()["strip_role_label"]
 
 DIGITS = re.compile(r"\D+")
 
@@ -45,10 +53,16 @@ def main():
         if not os.path.isfile(src):
             print(f"{lang:7} (no file)"); continue
         rows = [json.loads(l) for l in open(src, encoding="utf-8")]
-        n_turn = n_rec = 0
+        n_turn = n_rec = n_lab = 0
         for r in rows:
             touched = False
             for t in r["turns"]:
+                # a leaked speaker label first, so the digit rule sees the real line
+                lab = strip_role_label(t["text"])
+                if lab and lab != t["text"]:
+                    t["text"] = lab
+                    n_lab += 1
+                    touched = True
                 new = regroup_long_digits(t["text"])
                 if new == t["text"]:
                     continue
@@ -60,6 +74,8 @@ def main():
                 n_turn += 1
                 touched = True
             n_rec += touched
+        if n_lab:
+            print(f"{'':7}{'':9}{'':13}{'':17}  + {n_lab} leaked speaker label(s)")
         grand_t += n_turn; grand_r += n_rec
         print(f"{lang:7}{len(rows):>9}{n_turn:>13}{n_rec:>17}")
         if args.apply:
