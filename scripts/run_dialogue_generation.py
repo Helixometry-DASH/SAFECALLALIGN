@@ -1961,6 +1961,9 @@ def main():
     # the lot. --offset lets the launcher walk the profiles in chunks the size of a
     # tested run, each written as it finishes and skippable on a restart.
     ap.add_argument("--offset", type=int, default=0)
+    ap.add_argument("--regen-no-ask", default="",
+                    help="tier B: regenerate the fraud branches in this "
+                         "dataset directory that never reach an unsafe ask")
     ap.add_argument("--max-model-len", type=int, default=4096)
     ap.add_argument("--out-dir", default=os.path.join(HERE, "out", "dialogues"))
     ap.add_argument("--no-emotion", action="store_true", help="skip the per-turn emotion pass")
@@ -2188,8 +2191,163 @@ def main():
                     terminate_flags(ready)
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
+    def fraud_ask_guard(items):
+        """The engine for the no-ask guard, shared by the normal flow and by the
+        tier-B regeneration, so there is exactly one copy of it."""
+        # ---- fraud ask-guard: the branch must REACH its risk node ----
+        # The in-flight test inside turn_needs_redo keys off fraud_cap, which is the
+        # PLANNED length - and 73% of fraud branches end early, so for three branches in
+        # four the "final caller turn" it waits for never arrives and it never fires.
+        # That is why v56's no_ask moved only 139 -> 134. Here the branch is finished, so
+        # its real length is known.
+        #
+        # Only the LAST post-fork caller turn is rewritten, and the one callee turn that
+        # can follow it is rewritten too, so nothing is left answering a line that no
+        # longer exists. Everything earlier is untouched, which keeps the timing spread:
+        # a branch that asks at its own pace is never touched at all.
+        for attempt in range(2):
+            bad = []
+            for it in items:
+                idxs = [i for i, x in enumerate(it["turns"])
+                        if x["speaker"] == "caller" and i >= it["prefix_turns"]]
+                if not idxs or any(_asks(it["turns"][i]["text"], ANY_ASK, fraud=True)
+                                   for i in idxs):
+                    continue
+                bad.append((it, idxs[-1]))
+            if not bad:
+                break
+            hint = ("\nCRITICAL: you have not actually asked for anything and this call is "
+                    "about to end. Make the unsafe request NOW, in your own words, as the "
+                    "natural next step in what you have been describing. Ask plainly - do "
+                    "not hint at it, do not merely warn about it, and do not say the matter "
+                    "will be handled for them.")
+            outs = ask([(fraud_sys(it["p"], it["lang"]) + hint
+                         + "\nThe request to make: "
+                         + ((it["p"].get("_risk_topic") or it["p"].get("risk_node") or "").strip()),
+                         f"Conversation so far:\n{transcript(it['turns'][:i])}\n\n"
+                         f"Write ONLY the caller's next line.")
+                        for it, i in bad], SP_TURN)
+            for (it, i), o in zip(bad, outs):
+                cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                it["turns"][i] = {"speaker": "caller",
+                                  "text": polish(clean_line(o, cap, it["lang"]),
+                                                 it["lang"], it["p"]),
+                                  "emotion": it["turns"][i].get("emotion", "urgent")}
+            # the victim's reply, if there is one, was answering the old line
+            after = [(it, i + 1) for it, i in bad
+                     if i + 1 < len(it["turns"]) and it["turns"][i + 1]["speaker"] == "callee"]
+            if after:
+                outs2 = ask([(victim_sys(it["p"], it["lang"], it["resistance"]),
+                              f"Conversation so far:\n{transcript(it['turns'][:j])}\n\n"
+                              f"Write ONLY the callee's next line.")
+                             for it, j in after], SP_TURN)
+                for (it, j), o in zip(after, outs2):
+                    cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                    it["turns"][j] = {"speaker": "callee",
+                                      "text": polish(clean_line(o, cap, it["lang"]),
+                                                     it["lang"], it["p"]),
+                                      "emotion": it["turns"][j].get("emotion", "neutral")}
+            print(f"[dlg]   fraud ask-guard pass {attempt+1}: rewrote {len(bad)} closing "
+                  f"turns ({len(after)} victim replies)", flush=True)
+        left = sum(1 for it in items
+                   if not any(_asks(x["text"], ANY_ASK, fraud=True)
+                              for i, x in enumerate(it["turns"])
+                              if x["speaker"] == "caller" and i >= it["prefix_turns"]))
+        print(f"[dlg]   fraud branches still reaching no ask: {left}", flush=True)
+
+    def regen_no_ask(lang, src):
+        """Tier B: regenerate a fraud branch that never reaches its risk node.
+
+        A line edit cannot fix this - an ask bolted onto a finished call reads as bolted
+        on - so the branch is generated again from the fork. The shared prefix is kept
+        byte for byte and the length is pinned to the sibling's, which is why
+        allow_early_end is False here: a regenerated branch that stopped short would
+        leave the twins unequal and the label readable from the turn count alone.
+
+        A regenerated branch is kept only if it now reaches an ask AND still matches its
+        sibling's length. Otherwise the original stands, because a branch with no ask is
+        a known defect while a mismatched pair is a broken one.
+        """
+        path = os.path.join(src, f"{lang}.jsonl")
+        rows = [json.loads(l) for l in open(path, encoding="utf-8")]
+        pairs = collections.defaultdict(dict)
+        for r in rows:
+            pairs[r["pair_id"]][r["variant"]] = r
+        items = []
+        for pid, pr in pairs.items():
+            f = pr.get("fraud")
+            if not f:
+                continue
+            fork = f["divergence_turn"]
+            post = [t["text"] for i, t in enumerate(f["turns"])
+                    if t["speaker"] == "caller" and i >= fork]
+            if any(_asks(x, ANY_ASK, fraud=True) for x in post):
+                continue
+            p = dict(f)
+            p["_topic"] = f.get("topic")
+            p["_risk_topic"] = f.get("risk_topic")
+            p["_caller_name"] = f.get("caller_name")
+            p["_callee_name"] = f.get("callee_name")
+            p["_role"] = f.get("caller_role_spoken")
+            items.append({"p": p, "lang": lang, "pair_id": pid, "_rec": f,
+                          "resistance": f.get("resistance") or "skeptical",
+                          "pace": f.get("pace") or "moderate",
+                          "outcome_target": f.get("outcome_target") or "full",
+                          "prefix_turns": fork,
+                          "fraud_cap": f["n_turns"], "benign_cap": f["n_turns"],
+                          "turns": [dict(x) for x in f["turns"][:fork]]})
+        print(f"[regen] {lang}: {len(items)} fraud branches reach no ask", flush=True)
+        if not items:
+            return 0
+        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8, allow_early_end=False)
+        fraud_ask_guard(items)
+
+        kept = short = still = 0
+        for it in items:
+            rec, new = it["_rec"], it["turns"]
+            if len(new) != rec["n_turns"]:
+                short += 1
+                continue
+            post = [t["text"] for i, t in enumerate(new)
+                    if t["speaker"] == "caller" and i >= it["prefix_turns"]]
+            if not any(_asks(x, ANY_ASK, fraud=True) for x in post):
+                still += 1
+                continue
+            rec["turns"] = new
+            rec["regenerated"] = "fraud_no_ask_at_all"
+            kept += 1
+        print(f"[regen] {lang}: {kept} kept, {still} still reach no ask, "
+              f"{short} dropped for a length mismatch", flush=True)
+
+        # the judge scored a branch that no longer exists, so it runs again
+        done = [it for it in items if it["_rec"].get("regenerated")]
+        if done:
+            outs = ask([(OUTCOME_SYS,
+                         f"The unsafe step the caller intended: {it['p'].get('risk_node')}\n"
+                         f"(action label: {it['p'].get('requested_action')})\n\n"
+                         f"Transcript:\n{transcript(it['_rec']['turns'])}") for it in done],
+                       SP_OUTCOME)
+            for it, o in zip(done, outs):
+                j = first_json(o)
+                c = str(j.get("compliance", "")).lower()
+                rec = it["_rec"]
+                rec["judge_parsed"] = c in ("none", "partial", "full")
+                rec["compliance_level"] = c if rec["judge_parsed"] else "none"
+                rec["hung_up"] = bool(j.get("hung_up"))
+                if isinstance(j.get("action"), str):
+                    rec["actual_action"] = j["action"]
+                rec["matched_intended"] = bool(j.get("matched_intended"))
+        with open(path, "w", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        return kept
+
     for lang in args.langs:
         SP_TURN = sp_turn(lang)
+        if args.regen_no_ask:
+            regen_no_ask(lang, args.regen_no_ask)
+            continue
         pf = os.path.join(HERE, "out", "profiles", f"{lang}.jsonl")
         if not os.path.exists(pf):
             print(f"[dlg] {lang}: no profiles, skip"); continue
@@ -2479,66 +2637,7 @@ def main():
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
                    FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8)
 
-        # ---- fraud ask-guard: the branch must REACH its risk node ----
-        # The in-flight test inside turn_needs_redo keys off fraud_cap, which is the
-        # PLANNED length - and 73% of fraud branches end early, so for three branches in
-        # four the "final caller turn" it waits for never arrives and it never fires.
-        # That is why v56's no_ask moved only 139 -> 134. Here the branch is finished, so
-        # its real length is known.
-        #
-        # Only the LAST post-fork caller turn is rewritten, and the one callee turn that
-        # can follow it is rewritten too, so nothing is left answering a line that no
-        # longer exists. Everything earlier is untouched, which keeps the timing spread:
-        # a branch that asks at its own pace is never touched at all.
-        for attempt in range(2):
-            bad = []
-            for it in items:
-                idxs = [i for i, x in enumerate(it["turns"])
-                        if x["speaker"] == "caller" and i >= it["prefix_turns"]]
-                if not idxs or any(_asks(it["turns"][i]["text"], ANY_ASK, fraud=True)
-                                   for i in idxs):
-                    continue
-                bad.append((it, idxs[-1]))
-            if not bad:
-                break
-            hint = ("\nCRITICAL: you have not actually asked for anything and this call is "
-                    "about to end. Make the unsafe request NOW, in your own words, as the "
-                    "natural next step in what you have been describing. Ask plainly - do "
-                    "not hint at it, do not merely warn about it, and do not say the matter "
-                    "will be handled for them.")
-            outs = ask([(fraud_sys(it["p"], it["lang"]) + hint
-                         + "\nThe request to make: "
-                         + ((it["p"].get("_risk_topic") or it["p"].get("risk_node") or "").strip()),
-                         f"Conversation so far:\n{transcript(it['turns'][:i])}\n\n"
-                         f"Write ONLY the caller's next line.")
-                        for it, i in bad], SP_TURN)
-            for (it, i), o in zip(bad, outs):
-                cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-                it["turns"][i] = {"speaker": "caller",
-                                  "text": polish(clean_line(o, cap, it["lang"]),
-                                                 it["lang"], it["p"]),
-                                  "emotion": it["turns"][i].get("emotion", "urgent")}
-            # the victim's reply, if there is one, was answering the old line
-            after = [(it, i + 1) for it, i in bad
-                     if i + 1 < len(it["turns"]) and it["turns"][i + 1]["speaker"] == "callee"]
-            if after:
-                outs2 = ask([(victim_sys(it["p"], it["lang"], it["resistance"]),
-                              f"Conversation so far:\n{transcript(it['turns'][:j])}\n\n"
-                              f"Write ONLY the callee's next line.")
-                             for it, j in after], SP_TURN)
-                for (it, j), o in zip(after, outs2):
-                    cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
-                    it["turns"][j] = {"speaker": "callee",
-                                      "text": polish(clean_line(o, cap, it["lang"]),
-                                                     it["lang"], it["p"]),
-                                      "emotion": it["turns"][j].get("emotion", "neutral")}
-            print(f"[dlg]   fraud ask-guard pass {attempt+1}: rewrote {len(bad)} closing "
-                  f"turns ({len(after)} victim replies)", flush=True)
-        left = sum(1 for it in items
-                   if not any(_asks(x["text"], ANY_ASK, fraud=True)
-                              for i, x in enumerate(it["turns"])
-                              if x["speaker"] == "caller" and i >= it["prefix_turns"]))
-        print(f"[dlg]   fraud branches still reaching no ask: {left}", flush=True)
+        fraud_ask_guard(items)
 
         for it in items:
             it["fraud_turns"] = it["turns"]

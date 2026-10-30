@@ -116,9 +116,15 @@ def turn_defects(rec, i, pair):
     seen = [{"speaker": x["speaker"], "text": x["text"]} for x in rec["turns"][:i + 1]]
     if len(seen) > 1 and repeats_own_line(seen):
         out.append("repeat")
-    if (rec["variant"] == "benign" and spk == "caller" and len(seen) > 1
-            and repeats_number(seen, tx)):
-        out.append("repeat_number")
+    # repeats_number is deliberately NOT a repair. It was written because a number
+    # recited a third time by the lawful caller is padding, and "a repetition that only
+    # ever appears on one side of the pair is a label signal" - true of v40, where six of
+    # a hundred lawful branches did it and the fraud side did not. Measured over 12,870
+    # pairs of the full run the asymmetry is 1.3 percentage points: fraud 9.1%, benign
+    # 7.7%. It leaks nothing now, and the lines it flags are the lawful twin giving an
+    # OFFICIAL number - the Bank of China hotline 95566, Delhi Police 1930, US Customs -
+    # which is its job. Rewriting ~2,300 of those would make the corpus worse. It stays a
+    # counter in qc; it is not acted on here.
     return out
 
 
@@ -289,7 +295,23 @@ def repair_is_acceptable(rec, i, new, pair):
     now_ask = bool(asks_unsafely(new, ANY_ASK, fraud=rec["variant"] == "fraud"))
     if was_ask != now_ask:
         return False, "moves the unsafe ask, which the timing anchors point at"
+    # A repair is judged on its own TURN, so a rewrite can satisfy its target and break
+    # something the RECORD needs. entity_unnamed rose 184 -> 229 the first time this ran:
+    # 45 rewrites dropped the only mention of the organisation being impersonated, and a
+    # call that never names who it claims to be from has lost the premise the pair is
+    # built on. The turn-level checks below cannot see that, because the entity may be
+    # named in any turn.
+    ent = (rec.get("impersonated_entity") or "").split("(")[0].strip()
     keep = rec["turns"][i]["text"]
+    if ent:
+        def _named():
+            return ent.lower() in " ".join(t["text"] for t in rec["turns"]).lower()
+        had = _named()
+        rec["turns"][i]["text"] = new
+        still = _named()
+        rec["turns"][i]["text"] = keep
+        if had and not still:
+            return False, "drops the only mention of the impersonated entity"
     rec["turns"][i]["text"] = new
     left = turn_defects(rec, i, pair)
     rec["turns"][i]["text"] = keep

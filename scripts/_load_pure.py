@@ -15,7 +15,7 @@ def load():
             "victim_sys", "fraud_sys", "legit_sys", "stage_intent", "without_hosts",
             "topic_bad", "TOPIC_RECEIVED_CALL", "TOPIC_DEMAND",
             "strip_identifier", "topic_identifier_hit", "TOPIC_CUT",
-            "turn_needs_redo", "repeats_own_line", "repeats_number", "family_name",
+            "turn_needs_redo", "repeats_own_line", "repeats_number", "family_name", "_toks",
             "FIRST_NAMES", "SURNAMES"}
     keep = []
     for n in tree.body:
