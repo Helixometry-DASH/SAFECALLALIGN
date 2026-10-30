@@ -27,3 +27,4 @@ __pycache__/
 envs/
 tmp/
 webapp/__pycache__/
+Final/*.jsonl

@@ -1,0 +1,14 @@
+SAFECALLALIGN Final - divergence-sibling fraud dialogue corpus
+frozen 2026-10-30
+
+en         2124 pairs    4248 records  sha256:86a6e953fc999ab7
+zh         2122 pairs    4244 records  sha256:880b7bad80ffcb7f
+ko         2081 pairs    4162 records  sha256:65eaa357d304923c
+hi         2046 pairs    4092 records  sha256:82716c547488eb76
+id         2121 pairs    4242 records  sha256:1a5366c56b965976
+es         2075 pairs    4150 records  sha256:f9044ce50c591e66
+vi         2072 pairs    4144 records  sha256:750f7da25f5e7f4c
+pt         2076 pairs    4152 records  sha256:722d4d60e22a9c04
+hi-en      1475 pairs    2950 records  sha256:7ce536bdf4369160
+ko-en      2096 pairs    4192 records  sha256:6ec03be5677786b1
+TOTAL     20288 pairs   40576 records
