@@ -1,6 +1,6 @@
 #!/bin/bash
 # SAFECALLALIGN — local environment for this machine.
-#   source /home/girish/Girish/SAFECALLALIGN/env.sh
+#   source env.sh            (from the repo root; works from any clone path)
 #
 # WHY THIS FILE EXISTS: this host sets XDG_CACHE_HOME=/media/NAS/cacheDir/girish,
 # and that NAS mount is unreliable (Input/output error). Anything honouring
@@ -8,21 +8,22 @@
 # $XDG_CACHE_HOME/huggingface) would try to read/write the NAS. Every path below is
 # forced inside /home/girish so nothing ever touches the NAS.
 
-export XDG_CACHE_HOME=/home/girish/.cache
-export TMPDIR=/home/girish/tmp
-export PIP_CACHE_DIR=/home/girish/.cache/pip
+export XDG_CACHE_HOME=$HOME/.cache
+export TMPDIR=$HOME/tmp; mkdir -p "$TMPDIR"
+export PIP_CACHE_DIR=$HOME/.cache/pip
 
 # HuggingFace: models + datasets live here (~40 GB for Qwen2.5-72B-AWQ)
-export HF_HOME=/home/girish/hf_cache
+export HF_HOME=${HF_HOME_OVERRIDE:-$HOME/hf_cache}
 
 # conda: the ToS plugin reads XDG_CACHE_HOME and crashes on the NAS -> disable plugins
 export CONDA_NO_PLUGINS=true
-export CONDA_PKGS_DIRS=/home/girish/miniconda3/pkgs
+CONDA_ROOT=${CONDA_ROOT:-$HOME/miniconda3}
+export CONDA_PKGS_DIRS=$CONDA_ROOT/pkgs
 
 # the project env (conda prefix inside the repo; git-ignored)
-export SCA_ROOT=/home/girish/Girish/SAFECALLALIGN
+export SCA_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 export SCA_ENV=$SCA_ROOT/envs/fraudgen
-export PATH=$SCA_ENV/bin:/home/girish/miniconda3/bin:$PATH
+export PATH=$SCA_ENV/bin:$CONDA_ROOT/bin:$PATH
 
 # Generation / judge model. Chosen by a three-way bake-off on Hindi and Hinglish
 # (out/bake_*): Qwen3-32B-AWQ gives the natural Devanagari-loanword register
