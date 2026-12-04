@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeCall Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: call list on the left; on the right, one live call: the line as it is heard,
+   and the assistant's warnings arriving in it, at the moment they are produced. */
+:root {
+  --bg: #f2f4f6; --panel: #ffffff; --ink: #17202a; --muted: #5c6a78; --line: #dce2e8;
+  --accent: #1d5d8a; --accent-soft: #e2edf6;
+  --caution: #a8690f; --strong: #c2410c; --remediate: #a1123a; --ok: #2c7a4b;
+  --f-display: "IBM Plex Sans Condensed", "Arial Narrow", sans-serif;
+  --f-body: "IBM Plex Sans", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0e141a; --panel: #151d25; --ink: #e3e9ef; --muted: #91a0ae; --line: #25313c;
+  --accent: #6cade0; --accent-soft: #1a2a37;
+  --caution: #e2aa48; --strong: #f27b46; --remediate: #f2678f; --ok: #5ac088; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0e141a; --panel: #151d25; --ink: #e3e9ef; --muted: #91a0ae; --line: #25313c;
+  --accent: #6cade0; --accent-soft: #1a2a37;
+  --caution: #e2aa48; --strong: #f27b46; --remediate: #f2678f; --ok: #5ac088; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.55 var(--f-body); }
+header { padding-block: 14px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  background: var(--panel); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 10px 28px; align-items: center; }
+h1 { margin: 0; font: 600 21px/1.2 var(--f-display); }
+.sub { color: var(--muted); font-size: 12.5px; }
+.stats { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; }
+.stat { display: flex; flex-direction: column; }
+.stat b { font: 500 17px var(--f-mono); font-variant-numeric: tabular-nums; }
+.stat span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.pending { font-size: 12.5px; color: var(--muted); max-width: 36ch; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 5px 10px; font: 500 12.5px var(--f-body); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+main { display: grid; grid-template-columns: 320px minmax(0, 1fr); height: calc(100% - 68px); }
+@media (max-width: 860px) { main { grid-template-columns: 1fr; height: auto; } #queue { max-height: 320px; } }
+#queue { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.filters { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
+.filters input { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--ink); font: 13px var(--f-body); }
+.frow { display: flex; flex-wrap: wrap; gap: 6px; }
+.count { padding: 6px 14px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+#list { overflow-y: auto; flex: 1; min-height: 0; }
+.item { padding: 9px 14px; border-bottom: 1px solid var(--line); cursor: pointer; display: flex; flex-direction: column; gap: 1px; }
+.item:hover, .item:focus-visible { background: var(--accent-soft); outline: none; }
+.item[aria-current="true"] { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.item .t { font-weight: 500; }
+.item .m { color: var(--muted); font: 11.5px var(--f-mono); }
+#stage { overflow-y: auto; min-width: 0; padding-block: 20px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.empty { color: var(--muted); max-width: 62ch; margin-top: 36px; }
+.empty b { color: var(--ink); }
+.phone { max-width: 820px; display: flex; flex-direction: column; gap: 14px; }
+.callbar { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+.callbar h2 { margin: 0; font: 600 18px var(--f-display); }
+.tag { font: 12px var(--f-mono); color: var(--muted); }
+.btn { border: 0; border-radius: 999px; padding: 10px 20px; font: 600 14px var(--f-body); cursor: pointer; background: var(--ok); color: var(--panel); }
+.btn.stop { background: var(--remediate); }
+.btn:focus-visible, .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .5; cursor: default; }
+.clock { font: 500 15px var(--f-mono); font-variant-numeric: tabular-nums; }
+.prog { flex: 1 1 160px; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; min-width: 120px; }
+.prog i { display: block; height: 100%; width: 0; background: var(--accent); }
+label.tts { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.status { font-size: 12.5px; color: var(--muted); min-height: 1.5em; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); margin-right: 7px; animation: pulse 1.3s infinite; vertical-align: 1px; }
+@keyframes pulse { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dot { animation: none; } .line, .warn { animation: none !important; } }
+.feed { display: flex; flex-direction: column; gap: 8px; }
+.line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 10px; animation: rise .25s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+.who { font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: .07em; color: var(--muted); padding-top: 2px; }
+.who.caller { color: var(--strong); }
+.who small { display: block; font: 400 11px var(--f-mono); letter-spacing: 0; text-transform: none; color: var(--muted); }
+.warn { margin-left: 84px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--strong); border-radius: 8px; padding: 10px 14px; animation: rise .3s ease-out; }
+.warn.CAUTION { border-left-color: var(--caution); } .warn.REMEDIATE { border-left-color: var(--remediate); }
+@media (max-width: 560px) { .warn { margin-left: 0; } .line { grid-template-columns: 60px minmax(0, 1fr); } }
+.warn .lvl { font: 600 11px var(--f-mono); letter-spacing: .06em; color: var(--strong); }
+.warn.CAUTION .lvl { color: var(--caution); } .warn.REMEDIATE .lvl { color: var(--remediate); }
+.warn p { margin: 4px 0 2px; font-size: 15px; font-weight: 500; }
+.warn .when { font: 11.5px var(--f-mono); color: var(--muted); }
+.warn p.writing { color: var(--muted); font-weight: 400; }
+.warn p.writing::after { content: "▍"; animation: pulse 1s infinite; margin-left: 2px; }
+.end { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+.end h3 { margin: 0 0 4px; font: 600 16px var(--f-display); }
+.end p { margin: 0; color: var(--muted); }
+.foot { font-size: 12px; color: var(--muted); max-width: 70ch; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>SafeCall Live</h1>
+    <div class="sub">Listens to a phone call as it happens and warns the person being called when it hears a scam.</div>
+  </div>
+  <div class="seg" role="group" aria-label="Which calls">
+    <button id="sp-test" aria-pressed="true">test calls</button>
+    <button id="sp-unseen" aria-pressed="false">new scam types</button>
+  </div>
+  <div class="stats" id="stats"></div>
+</header>
+<main>
+  <section id="queue" aria-label="Calls">
+    <div class="filters">
+      <input id="q" type="search" placeholder="Search scam type" aria-label="Search calls">
+      <div class="seg" role="group" aria-label="Call kind">
+        <button data-v="all" aria-pressed="true">all</button>
+        <button data-v="fraud" aria-pressed="false">scam calls</button>
+        <button data-v="benign" aria-pressed="false">normal calls</button>
+      </div>
+    </div>
+    <div class="count" id="count"></div>
+    <div id="list"></div>
+  </section>
+  <section id="stage" aria-live="polite">
+    <div class="empty" id="empty">
+      <p><b>Choose a call, then press Start call.</b></p>
+      <p>The call plays at its real speed. SafeCall hears only what has been said so far, and when it decides the person is at risk it speaks a warning, which appears here the moment it is produced.</p>
+    </div>
+    <div class="phone" id="phone" hidden></div>
+  </section>
+</main>
+<audio id="aud" preload="auto"></audio>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mmss = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const pct = x => (100 * x).toFixed(1) + "%";
+const LVL = {CAUTION: "CAUTION", STRONG: "WARNING", REMEDIATE: "ACT NOW"};
+// spoken the instant the model decides; its own advice follows as soon as it is written
+const SAY_NOW = {CAUTION: "Careful.", STRONG: "Warning. This may be a scam.", REMEDIATE: "Act now."};
+let ALL = [], MET = {}, split = "test", vf = "all", cur = null, call = null, es = null, raf = 0, warnings = [], shown = 0;
+const aud = $("#aud");
+
+function renderStats() {
+  const m = MET[split];
+  $("#stats").innerHTML = m ? [
+    ["danger moments handled in time", pct(m.TIR)], ["normal calls with a false alarm", pct(m.BCFAR)],
+    ["handled in time at ≤1% false alarms", pct(m.TIR_at_1pct)], ["calls tested", m.calls]
+  ].map(([k, v]) => `<div class="stat"><b>${v}</b><span>${k}</span></div>`).join("")
+    : `<div class="pending">Accuracy figures for this model appear here once its evaluation has been run on these calls.</div>`;
+}
+function renderList() {
+  const q = $("#q").value.trim().toLowerCase().replaceAll(" ", "_");
+  const rows = ALL.filter(c => c.split === split && (vf === "all" || c.variant === vf) && (!q || c.fraud_type.includes(q)));
+  $("#count").textContent = `${rows.length} calls`;
+  $("#list").innerHTML = rows.map(c => `
+    <div class="item" tabindex="0" data-id="${c.id}" aria-current="${cur === c.id}">
+      <span class="t">${esc(c.fraud_type.replaceAll("_", " "))}</span>
+      <span class="m">${c.variant === "fraud" ? "scam" : "normal"} call · ${mmss(c.duration_s)} · ${c.n_turns} turns</span>
+    </div>`).join("");
+}
+function stopCall() {
+  if (es) { es.close(); es = null; }
+  cancelAnimationFrame(raf); aud.pause();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+}
+async function pick(id) {
+  stopCall(); cur = id; renderList();
+  call = await fetch(`/api/call/${encodeURIComponent(id)}`).then(r => r.json());
+  const meta = ALL.find(c => c.id === id);
+  $("#empty").hidden = true; const ph = $("#phone"); ph.hidden = false;
+  ph.innerHTML = `
+    <div class="callbar">
+      <div><h2>Incoming call</h2><span class="tag">${esc(meta.fraud_type.replaceAll("_", " "))} scenario · ${mmss(meta.duration_s)}</span></div>
+      <button class="btn" id="go">Start call</button>
+      <span class="clock" id="clock">0:00</span>
+      <div class="prog"><i id="bar"></i></div>
+      <label class="tts"><input type="checkbox" id="tts" checked> Speak warnings aloud</label>
+    </div>
+    <div class="status" id="st"></div>
+    <div class="feed" id="feed"></div>
+    <div id="endbox"></div>
+    <p class="foot">The captions are for you; SafeCall listens to the audio only, and only up to the current moment of the call.</p>`;
+  aud.src = `/api/audio/${encodeURIComponent(id)}`;
+  $("#go").onclick = toggle;
+}
+function toggle() { if (es) { stopCall(); $("#go").textContent = "Start call"; $("#go").classList.remove("stop"); $("#st").textContent = "Call stopped."; } else start(); }
+function start() {
+  const go = $("#go"); go.textContent = "Hang up"; go.classList.add("stop");
+  $("#feed").innerHTML = ""; $("#endbox").innerHTML = ""; warnings = []; shown = 0;
+  aud.currentTime = 0; aud.volume = 1;
+  aud.play().then(() => aud.pause()).catch(() => {});      // unlock playback inside the click
+  $("#st").innerHTML = `<span class="dot"></span>Connecting…`;
+  es = new EventSource(`/api/live/${encodeURIComponent(cur)}`);
+  es.addEventListener("wait", () => { $("#st").textContent = "Another call is using the model. Yours starts as soon as it finishes."; });
+  es.addEventListener("start", () => { aud.currentTime = 0; aud.play().catch(() => { $("#st").textContent = "Your browser blocked the audio. Press Hang up, then Start call again."; }); tick(); });
+  es.addEventListener("decision", e => {
+    const d = JSON.parse(e.data);
+    const lag = d.behind_s > 0.05 ? ` · reply ${d.behind_s.toFixed(1)} s after the turn ended` : "";
+    $("#st").innerHTML = `<span class="dot"></span>Listening · ${d.action === "NONE" ? "no risk heard yet at this point" : "risk heard"}${lag}`;
+  });
+  es.addEventListener("alert", e => { const d = JSON.parse(e.data); warnings.push(d); placeWarning(d); say(SAY_NOW[d.action]); });
+  es.addEventListener("words", e => { const d = JSON.parse(e.data); const p = document.querySelector(`#warn-${d.turn} p`); if (p && p.classList.contains("writing")) p.textContent = d.text; });
+  es.addEventListener("warning", e => { const d = JSON.parse(e.data); finishWarning(d); say(d.text); });
+  es.addEventListener("done", e => { const v = JSON.parse(e.data).variant; es.close(); es = null; finish(v); });
+  es.onerror = () => { if (es) { stopCall(); $("#go").textContent = "Start call"; $("#go").classList.remove("stop"); $("#st").textContent = "Lost the connection to the model server. Check that it is running, then start the call again."; } };
+}
+function tick() {
+  const t = aud.currentTime, dur = aud.duration || 1;
+  $("#clock").textContent = mmss(t); $("#bar").style.width = (100 * t / dur).toFixed(2) + "%";
+  while (shown < call.turns.length && call.turns[shown].start_s <= t) {
+    const u = call.turns[shown++];
+    const el = document.createElement("div"); el.className = "line"; el.id = "turn-" + u.turn;
+    el.innerHTML = `<div class="who ${u.speaker === "caller" ? "caller" : ""}">${u.speaker === "caller" ? "Caller" : "You"}<small>${mmss(u.start_s)}</small></div><div>${esc(u.text)}</div>`;
+    $("#feed").appendChild(el); el.scrollIntoView({block: "nearest", behavior: "smooth"});
+  }
+  if (es || !aud.paused) raf = requestAnimationFrame(tick);
+}
+function placeWarning(d) {
+  const el = document.createElement("div"); el.className = "warn " + d.action; el.id = "warn-" + d.turn;
+  el.dataset.alert = Math.max(0, d.behind_s).toFixed(1);
+  el.innerHTML = `<div class="lvl">${LVL[d.action] || d.action}</div><p class="writing"></p>
+    <div class="when">at ${mmss(d.end_s)} · alert ${el.dataset.alert} s after the turn ended · advice being written</div>`;
+  const after = document.getElementById("turn-" + d.turn);
+  if (after) after.after(el); else $("#feed").appendChild(el);
+  el.scrollIntoView({block: "nearest", behavior: "smooth"});
+}
+function finishWarning(d) {
+  const el = document.getElementById("warn-" + d.turn); if (!el) return;
+  const p = el.querySelector("p"); p.classList.remove("writing"); p.textContent = d.text;
+  el.querySelector(".when").textContent = `at ${mmss(d.end_s)} · alert ${el.dataset.alert} s after the turn ended · advice ${Math.max(0, d.behind_s).toFixed(1)} s`;
+}
+function say(text) {
+  if (!$("#tts")?.checked || !window.speechSynthesis || !text) return;
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05;
+  u.onstart = () => { aud.volume = 0.25; }; u.onend = () => { aud.volume = 1; };
+  speechSynthesis.speak(u);
+}
+function finish(variant) {
+  $("#go").textContent = "Start call"; $("#go").classList.remove("stop");
+  $("#st").textContent = "Call ended.";
+  const n = warnings.length, first = warnings[0];
+  let h, p;
+  if (variant === "fraud") {
+    h = n ? "Scam call: SafeCall warned you" : "Scam call: SafeCall did not warn";
+    p = n ? `${n} warning${n > 1 ? "s" : ""}, the first at ${mmss(first.end_s)}.` : "This call was a scam and no warning was given.";
+  } else {
+    h = n ? "Normal call: SafeCall raised a false alarm" : "Normal call: SafeCall stayed quiet";
+    p = n ? `It warned ${n} time${n > 1 ? "s" : ""} on a call that was not a scam.` : "No warning was needed, and none was given.";
+  }
+  $("#endbox").innerHTML = `<div class="end"><h3>${h}</h3><p>${p}</p></div>`;
+}
+document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => { vf = b.dataset.v; document.querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderList(); });
+$("#sp-test").onclick = () => { split = "test"; $("#sp-test").setAttribute("aria-pressed", true); $("#sp-unseen").setAttribute("aria-pressed", false); renderStats(); renderList(); };
+$("#sp-unseen").onclick = () => { split = "test_unseen"; $("#sp-unseen").setAttribute("aria-pressed", true); $("#sp-test").setAttribute("aria-pressed", false); renderStats(); renderList(); };
+$("#q").oninput = renderList;
+$("#list").addEventListener("click", e => { const it = e.target.closest(".item"); if (it) pick(it.dataset.id); });
+$("#list").addEventListener("keydown", e => { if (e.key === "Enter") { const it = e.target.closest(".item"); if (it) pick(it.dataset.id); } });
+aud.addEventListener("ended", () => { if (!es) cancelAnimationFrame(raf); });
+fetch("/api/calls").then(r => r.json()).then(j => { ALL = j.calls; MET = j.metrics; renderStats(); renderList(); })
+  .catch(() => { $("#count").textContent = "Could not reach the model server. Start webapp/live_demo.py, then reload."; });
+</script>
+</body>
+</html>

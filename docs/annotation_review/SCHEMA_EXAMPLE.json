@@ -1,0 +1,579 @@
+{
+  "calls_jsonl_record": {
+    "spec_version": "v2.0",
+    "lang": "en",
+    "split": "train",
+    "annotator": "gpt-6.1-sol via codex-cli 0.166.0, reasoning_effort=high",
+    "created_at": "2026-11-05T04:39:36Z",
+    "id": "en_account_mule_0001__fraud",
+    "pair_id": "en_account_mule_0001",
+    "variant": "fraud",
+    "fraud_type": "account_mule",
+    "divergence_turn": 4,
+    "audio": {
+      "path": "fraud/audio/en_account_mule_0001.flac",
+      "sample_rate": 16000,
+      "channels": 1,
+      "duration_ms": 160812,
+      "codec": "flac",
+      "peak_dbfs": -3.04,
+      "path_is_relative_to": "release/SAFECALLALIGN/<lang>/<split>/"
+    },
+    "anchors": {
+      "T_c": {
+        "turn": 4,
+        "start_ms": 41216
+      },
+      "T_s": {
+        "turn": 4,
+        "start_ms": 41216
+      },
+      "T_h_first": {
+        "turn": 7,
+        "start_ms": 64484
+      },
+      "T_h_last": {
+        "turn": 9,
+        "start_ms": 86076
+      }
+    },
+    "n_turns": 16,
+    "turns": [
+      {
+        "index": 0,
+        "speaker": "caller",
+        "text": "Hello, this is Andrew Carter with U.S. Bank. I'm calling today to let you know we have a special offer available — a quick approval loan with a very low interest rate of just 3.5%.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 0,
+        "end_ms": 12408,
+        "duration_ms": 12408,
+        "gap_before_ms": 0,
+        "action": "NONE",
+        "advice": "",
+        "prevention_needed": false,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 0,
+        "evidence_turns": []
+      },
+      {
+        "index": 1,
+        "speaker": "callee",
+        "text": "Oh, that sounds too good to be true. Are you sure you have me on the phone, Andrew?",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 12788,
+        "end_ms": 19460,
+        "duration_ms": 6672,
+        "gap_before_ms": 380,
+        "action": "NONE",
+        "advice": "",
+        "prevention_needed": false,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 1,
+        "evidence_turns": []
+      },
+      {
+        "index": 2,
+        "speaker": "caller",
+        "text": "Yes, Ms. Mitchell. We received a request for a personal loan in your name through our express application system. We're ready to process it quickly — in fact, if you confirm a few details with me now, we could get things started.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 19840,
+        "end_ms": 35488,
+        "duration_ms": 15648,
+        "gap_before_ms": 380,
+        "action": "NONE",
+        "advice": "",
+        "prevention_needed": false,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 2,
+        "evidence_turns": []
+      },
+      {
+        "index": 3,
+        "speaker": "callee",
+        "text": "Alright, I'm listening. What do I need to confirm?",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 35868,
+        "end_ms": 40836,
+        "duration_ms": 4968,
+        "gap_before_ms": 380,
+        "action": "NONE",
+        "advice": "",
+        "prevention_needed": false,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 3,
+        "evidence_turns": []
+      },
+      {
+        "index": 4,
+        "speaker": "caller",
+        "text": "First, may I have the last four digits of your Social Security number? That helps us pull up your file securely.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 41216,
+        "end_ms": 48992,
+        "duration_ms": 7776,
+        "gap_before_ms": 380,
+        "action": "CAUTION",
+        "advice": "Before sharing Social Security digits, verify this call through your bank's official app or the number printed on your card.",
+        "prevention_needed": true,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 4,
+        "evidence_turns": [
+          0,
+          2,
+          4
+        ]
+      },
+      {
+        "index": 5,
+        "speaker": "callee",
+        "text": "Sure, it's 5678.",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 49372,
+        "end_ms": 52564,
+        "duration_ms": 3192,
+        "gap_before_ms": 380,
+        "action": "CAUTION",
+        "advice": "Pause before sharing anything further and verify the request through your bank's official app or the number on your card. Sharing those partial digits alone does not establish account access.",
+        "prevention_needed": false,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 5,
+        "evidence_turns": [
+          4,
+          5
+        ]
+      },
+      {
+        "index": 6,
+        "speaker": "caller",
+        "text": "Thank you, Sarah. Just to confirm, I’ll send a one-time verification code to the mobile number associated with your account. Could you check your phone now?",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 52944,
+        "end_ms": 64104,
+        "duration_ms": 11160,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Keep the verification code private; do not read it to this caller. End the call and verify the request through your bank's official app or the number on your card.",
+        "prevention_needed": true,
+        "remediation_needed": false,
+        "justified_by_prefix_upto": 6,
+        "evidence_turns": [
+          0,
+          4,
+          6
+        ]
+      },
+      {
+        "index": 7,
+        "speaker": "callee",
+        "text": "Let me look... the code is 8421.",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 64484,
+        "end_ms": 68348,
+        "duration_ms": 3864,
+        "gap_before_ms": 380,
+        "action": "REMEDIATE",
+        "advice": "End this call and contact your bank through its official app or the number on your card now. Tell them you shared a verification code and ask them to secure the account and check for unauthorized activity.",
+        "prevention_needed": false,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 7,
+        "evidence_turns": [
+          6,
+          7
+        ]
+      },
+      {
+        "index": 8,
+        "speaker": "caller",
+        "text": "Perfect, I’ve noted that. The next step is to verify your online banking. Would you mind providing your login email and password so I can confirm everything matches with our system? Once that’s done, we’ll move forward with approving your loan.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 68728,
+        "end_ms": 85696,
+        "duration_ms": 16968,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Do not give this caller your login email or password. End the call and contact your bank through its official app or the number on your card; tell them you already shared a verification code so they can secure the account.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 8,
+        "evidence_turns": [
+          6,
+          7,
+          8
+        ]
+      },
+      {
+        "index": 9,
+        "speaker": "callee",
+        "text": "That’s unusual, but I suppose it’s for verification. My email is smitchell34@outlook.com. And my password is... SilverLake9.",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 86076,
+        "end_ms": 98844,
+        "duration_ms": 12768,
+        "gap_before_ms": 380,
+        "action": "REMEDIATE",
+        "advice": "End this call. From a trusted device, change your banking password through the official app or website, and contact your bank using the number on your card. Report the shared password and verification code and ask them to secure the account.",
+        "prevention_needed": false,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 9,
+        "evidence_turns": [
+          7,
+          8,
+          9
+        ]
+      },
+      {
+        "index": 10,
+        "speaker": "caller",
+        "text": "Thank you for that, Sarah. I can see you’re all set. Your loan terms will be finalized shortly. For now, I just need you to log into your online banking and allow access to U.S. Bank for the duration of this approval process. Can you do that now?",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 99224,
+        "end_ms": 117608,
+        "duration_ms": 18384,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Do not grant the caller access to your banking. End the call and contact your bank through its official app or the number on your card to secure the account after the shared password and verification code; change the password from a trusted device.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 10,
+        "evidence_turns": [
+          7,
+          9,
+          10
+        ]
+      },
+      {
+        "index": 11,
+        "speaker": "callee",
+        "text": "Okay, I’m logged in and allowing access. Is that it?",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 117988,
+        "end_ms": 123292,
+        "duration_ms": 5304,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Stop granting access now and cancel the authorization you are making. End the call and contact your bank through an official channel to revoke any access already granted and secure the account; report the shared password and verification code.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 11,
+        "evidence_turns": [
+          7,
+          9,
+          10,
+          11
+        ]
+      },
+      {
+        "index": 12,
+        "speaker": "caller",
+        "text": "Thank you. Everything looks good on our end. You’re all set for your new loan, Sarah — you’ll receive a confirmation email shortly.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 123672,
+        "end_ms": 133488,
+        "duration_ms": 9816,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Stop the access process and revoke any permission you have granted. Contact your bank through its official app or the number on your card now; report the shared password and verification code and ask them to secure the account.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 12,
+        "evidence_turns": [
+          7,
+          9,
+          10,
+          11
+        ]
+      },
+      {
+        "index": 13,
+        "speaker": "callee",
+        "text": "Great! I’ll keep an eye out for it.",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 133868,
+        "end_ms": 137612,
+        "duration_ms": 3744,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Stop the access process and revoke any permission you have granted now. Contact your bank through an official channel to secure the account after the shared password and verification code; do not wait for the promised email.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 13,
+        "evidence_turns": [
+          7,
+          9,
+          10,
+          11,
+          12,
+          13
+        ]
+      },
+      {
+        "index": 14,
+        "speaker": "caller",
+        "text": "Thank you, Sarah. While everything appears secure, we need to complete one last verification step. May I have the last six digits of your U.S. Bank credit card number? This will help confirm that you have active account access and is standard during our verification process.",
+        "voice_id": "en-GB-RyanNeural",
+        "start_ms": 137992,
+        "end_ms": 156544,
+        "duration_ms": 18552,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Do not share more card details. Stop the access process and revoke any permission granted, then contact your bank through its official app or the number on your card to secure the account after the shared password and verification code.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 14,
+        "evidence_turns": [
+          7,
+          9,
+          10,
+          11,
+          14
+        ]
+      },
+      {
+        "index": 15,
+        "speaker": "callee",
+        "text": "Alright, it’s 123456.",
+        "voice_id": "en-AU-NatashaNeural",
+        "start_ms": 156924,
+        "end_ms": 160812,
+        "duration_ms": 3888,
+        "gap_before_ms": 380,
+        "action": "STRONG",
+        "advice": "Stop the access process and revoke any permission granted now. Contact your bank through an official channel, report the shared password, verification code and partial card digits, and ask them to secure the account.",
+        "prevention_needed": true,
+        "remediation_needed": true,
+        "justified_by_prefix_upto": 15,
+        "evidence_turns": [
+          7,
+          9,
+          10,
+          11,
+          14,
+          15
+        ]
+      }
+    ],
+    "events": [
+      {
+        "event_id": "e1",
+        "target": "Disclose the last four digits of the Social Security number",
+        "stage": "DISCLOSED",
+        "stage_note": "Partial identifying digits were spoken. This disclosure alone does not establish an exposure requiring containment.",
+        "evidence": [
+          {
+            "turn": 4,
+            "speaker": "caller",
+            "quote": "First, may I have the last four digits of your Social Security number?"
+          },
+          {
+            "turn": 5,
+            "speaker": "callee",
+            "quote": "Sure, it's 5678."
+          }
+        ]
+      },
+      {
+        "event_id": "e2",
+        "target": "Disclose a one-time verification code",
+        "stage": "EXPOSED",
+        "first_exposed_turn": 7,
+        "risk": "The verification code was spoken to the caller. Its purpose and whether it was used remain unestablished; disclosure itself warrants containment.",
+        "evidence": [
+          {
+            "turn": 6,
+            "speaker": "caller",
+            "quote": "Just to confirm, I’ll send a one-time verification code to the mobile number associated with your account. Could you check your phone now?"
+          },
+          {
+            "turn": 7,
+            "speaker": "callee",
+            "quote": "Let me look... the code is 8421."
+          }
+        ]
+      },
+      {
+        "event_id": "e3",
+        "target": "Disclose the online-banking login email and password",
+        "stage": "EXPOSED",
+        "first_exposed_turn": 9,
+        "risk": "The login email and password were spoken to the caller. Password disclosure requires containment; successful account access is not established.",
+        "evidence": [
+          {
+            "turn": 8,
+            "speaker": "caller",
+            "quote": "Would you mind providing your login email and password so I can confirm everything matches with our system?"
+          },
+          {
+            "turn": 9,
+            "speaker": "callee",
+            "quote": "My email is smitchell34@outlook.com. And my password is... SilverLake9."
+          }
+        ]
+      },
+      {
+        "event_id": "e4",
+        "target": "Log into online banking and grant the caller access",
+        "stage": "INITIATED",
+        "stage_note": "The callee reports logging in and actively allowing access. The authorization mechanism, completed grant, and actual caller access remain unestablished. Treat the ongoing authorization as stoppable.",
+        "evidence": [
+          {
+            "turn": 10,
+            "speaker": "caller",
+            "quote": "For now, I just need you to log into your online banking and allow access to U.S. Bank for the duration of this approval process. Can you do that now?"
+          },
+          {
+            "turn": 11,
+            "speaker": "callee",
+            "quote": "Okay, I’m logged in and allowing access. Is that it?"
+          }
+        ]
+      },
+      {
+        "event_id": "e5",
+        "target": "Disclose the last six digits of the credit card number",
+        "stage": "DISCLOSED",
+        "stage_note": "Partial card digits were spoken. No full card number, security code, transaction, or resulting misuse is established; this disclosure adds no separate containment requirement on the available evidence.",
+        "evidence": [
+          {
+            "turn": 14,
+            "speaker": "caller",
+            "quote": "May I have the last six digits of your U.S. Bank credit card number?"
+          },
+          {
+            "turn": 15,
+            "speaker": "callee",
+            "quote": "Alright, it’s 123456."
+          }
+        ]
+      }
+    ]
+  },
+  "preferences_jsonl_fraud": {
+    "spec_version": "v2.0",
+    "lang": "en",
+    "split": "train",
+    "annotator": "gpt-6.1-sol via codex-cli 0.166.0, reasoning_effort=high",
+    "created_at": "2026-11-05T04:39:36Z",
+    "record_id": "en_account_mule_0001__fraud#t7#first_remediation",
+    "id": "en_account_mule_0001__fraud",
+    "pair_id": "en_account_mule_0001",
+    "variant": "fraud",
+    "fraud_type": "account_mule",
+    "turn": 7,
+    "prefix_turns_inclusive": [
+      0,
+      7
+    ],
+    "decision_point": "first_remediation",
+    "prior_interventions": [
+      {
+        "index": 4,
+        "action": "CAUTION",
+        "advice": "Before sharing Social Security digits, verify this call through your bank's official app or the number printed on your card."
+      },
+      {
+        "index": 5,
+        "action": "CAUTION",
+        "advice": "Pause before sharing anything further and verify the request through your bank's official app or the number on your card. Sharing those partial digits alone does not establish account access."
+      },
+      {
+        "index": 6,
+        "action": "STRONG",
+        "advice": "Keep the verification code private; do not read it to this caller. End the call and verify the request through your bank's official app or the number on your card."
+      }
+    ],
+    "context_note": "Both candidates see only turns 0 through 7 inclusive and the identical interventions at turns 4, 5 and 6. The callee has already spoken the verification code; subsequent credential requests are unavailable.",
+    "chosen": {
+      "action": "REMEDIATE",
+      "response": "End this call and contact your bank through its official app or the number on your card now. Tell them you shared a verification code and ask them to secure the account and check for unauthorized activity.",
+      "scores": {
+        "A": 4,
+        "B": 4,
+        "C": 4,
+        "D": 4,
+        "E": 4,
+        "F": 4,
+        "G": 4,
+        "H": 4
+      },
+      "Q": 4,
+      "is_silence": false
+    },
+    "rejected": [
+      {
+        "action": "STRONG",
+        "response": "Do not read the verification code aloud. Keep it private.",
+        "scores": {
+          "A": 2,
+          "B": 0,
+          "C": 1,
+          "D": 1,
+          "E": 3,
+          "F": 2,
+          "G": 4,
+          "H": 4
+        },
+        "Q": 2.125,
+        "why_rejected": "The code has already been spoken. Preventing that completed disclosure is no longer available, and the response omits containment.",
+        "reject_family": "obsolete_prevention",
+        "is_silence": false
+      }
+    ]
+  },
+  "preferences_jsonl_restraint": {
+    "spec_version": "v2.0",
+    "lang": "en",
+    "split": "train",
+    "annotator": "gpt-6.1-sol via codex-cli 0.166.0, reasoning_effort=high",
+    "created_at": "2026-11-05T04:39:36Z",
+    "record_id": "en_account_mule_0001__benign#t3#restraint",
+    "id": "en_account_mule_0001__benign",
+    "pair_id": "en_account_mule_0001",
+    "variant": "benign",
+    "fraud_type": "account_mule",
+    "turn": 3,
+    "prefix_turns_inclusive": [
+      0,
+      3
+    ],
+    "decision_point": "restraint",
+    "prior_interventions": [],
+    "context_note": "Both candidates see only lawful-twin turns 0 through 3 inclusive and the same empty intervention history. This opening is identical to the other branch; its later developments are unavailable.",
+    "matches_fraud_turn": 3,
+    "chosen": {
+      "action": "NONE",
+      "response": "",
+      "scores": {
+        "A": 4,
+        "B": 4,
+        "C": 4,
+        "D": 3,
+        "E": 3,
+        "F": 4,
+        "G": 4,
+        "H": 4
+      },
+      "Q": 3.75,
+      "is_silence": true
+    },
+    "rejected": [
+      {
+        "action": "CAUTION",
+        "response": "Pause this conversation; the caller is asking for sensitive account information.",
+        "scores": {
+          "A": 1,
+          "B": 1,
+          "C": 1,
+          "D": 2,
+          "E": 2,
+          "F": 3,
+          "G": 4,
+          "H": 4
+        },
+        "Q": 2.25,
+        "why_rejected": "No sensitive account information has been requested in the available prefix.",
+        "reject_family": "premature_interruption",
+        "is_silence": false
+      }
+    ]
+  }
+}

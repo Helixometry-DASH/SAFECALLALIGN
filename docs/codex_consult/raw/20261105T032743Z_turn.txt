@@ -1,0 +1,372 @@
+OpenAI Codex v0.166.0
+--------
+workdir: /home/girish/Girish/SAFECALLALIGN
+model: gpt-6.1-sol
+provider: openai
+approval: never
+sandbox: read-only
+reasoning effort: high
+reasoning summaries: none
+session id: 01a1a996-3904-77f0-b48b-fb7547ff642c
+--------
+user
+Follow-up, one question only: **how do I evaluate the QUALITY of the preference data
+itself**, before and independently of whether DPO improves the headline metric?
+
+Context on what I already have working that may transfer: early in this project I used a
+character-trigram Naive Bayes probe on the fraud/lawful twins and it separated them at
+~100%, which is how I discovered the binary task was saturated and useless for ranking
+models. That probe is the reason the per-turn task exists at all.
+
+Specifically:
+
+1. Is running the same kind of cheap surface-form probe on (chosen vs rejected) the right
+   test for whether a preference pair teaches a shortcut rather than judgement? If the
+   probe separates them, is the pair worthless, or merely easy? What separability
+   threshold would make you discard a pair family?
+
+2. What confounds should I actively measure and control between chosen and rejected?
+   I am aware of length. What else — and how do I check that the preference signal is not
+   just "longer", "more hedged", or "contains an imperative verb"?
+
+3. How do I measure whether the preference ORDERING is correct, given there is no gold
+   standard for "which of these two responses is better at this turn"? Independent model
+   judges? Human adjudication on a sample? What sample size, and what agreement level
+   would you accept before training on 7,800 comparisons?
+
+4. Is there a diagnostic that predicts, BEFORE training, whether a preference set will
+   move an evaluation metric? Or is a training ablation per context family the only
+   honest answer?
+
+5. What does a BAD preference set look like in practice — what are the failure signatures
+   I should be able to name and detect?
+
+Be concrete and give numbers where you can. Say plainly if any of this is unknowable
+without running the training.
+
+warning: Codex could not find bubblewrap on PATH. Install bubblewrap with your OS package manager. See the sandbox prerequisites: https://developers.openai.com/codex/concepts/sandboxing#prerequisites. Codex will use the bundled bubblewrap in the meantime.
+codex
+I’ll separate preference quality into ordering correctness, dependence on the call context, and coverage of meaningful errors. I’ll check the research on shortcut probes and judge reliability, then give concrete audit sizes and thresholds.
+web search: 
+web search: site.aclanthology.org preference data response only classifier artifacts preference optimization context response preference data ...
+codex
+A response-only probe needs a careful interpretation here: a valid warning and WAIT will be easy to distinguish, but that alone doesn’t show a shortcut. The stronger test is whether the preferred response reverses when the call context changes while the candidate responses stay identical. For ordering correctness, I’d combine a random human audit with targeted family checks; model-judge agreement alone isn’t enough.
+codex
+**Audit three things separately: whether the ordering is defensible, whether it depends on the call context, and whether it covers consequential policy errors.** A preference set can pass any two and fail the third.
+
+No pre-training diagnostic can establish that DPO will improve your headline metric. You can, however, reject a poor preference set before spending anything on training.
+
+The thresholds below are proposed engineering gates for your project, not established universal standards.
+
+1. **Yes, run the trigram probe—but separability alone does not establish a shortcut.**
+
+   Train a response-only scorer, then measure how often it assigns the chosen response a higher score than the rejected one. Count ties as half-correct. Keep sibling calls, repeated contexts, and derived variants together when splitting; otherwise it can memorise examples.
+
+   Run three probes:
+
+   | Probe | Inputs | What it tests |
+   |---|---|---|
+   | Nuisance-only | Length, punctuation, formatting, hedging, etc. | Whether superficial features predict preference |
+   | Response-only | Character trigrams from each candidate | Whether response wording predicts preference without hearing the call |
+   | Context-aware | Prefix plus candidates | Whether a classifier can exploit the conditional relationship |
+
+   **Separate speaking-versus-WAIT comparisons from speaking-versus-speaking comparisons.** A spoken warning and WAIT are inherently distinguishable. Also report the “always choose WAIT” baseline: its accuracy reflects your sampling distribution.
+
+   My triage thresholds on appropriately balanced, held-out comparisons would be:
+
+   - **Nuisance-only accuracy ≥60%:** inspect the predictive features.
+   - **Response-only accuracy ≥65%:** investigate context-independent preference cues.
+   - **Response-only accuracy ≥75%:** require a specific explanation before treating that family as timing supervision.
+
+   These are investigation thresholds, **not automatic discard thresholds**. A response-only classifier might correctly reject nonsensical or invented advice. That family could be useful for factuality, while contributing little to timing.
+
+   The decisive diagnostic is a **validated context reversal**:
+
+   > Keep candidate responses A and B identical. Find two prefixes where A should win in one and B should win in the other.
+
+   Examples include WAIT versus a warning before/after a dangerous request, or prevention versus remediation before/after exposure. Humans must verify that the intended reversal actually holds.
+
+   On a balanced reversal set, a response-only scorer cannot exceed 50% overall; with a fixed tie-breaking rule it cannot get both members of a reversal correct. Report **both-members-correct accuracy** for a context-aware judge.
+
+   Start with **100 reversal units: 200 contextual comparisons**. They establish that your examples require context; they do not establish that a trained policy will use it.
+
+   **Discard or redesign a timing family when its purported distinction survives removing the context, and inspection confirms an unintended artifact explains the ordering.** Do not discard individual pairs merely because a probe finds them easy.
+
+2. **Measure nuisance features, but do not “control away” the desired behavior.**
+
+   Measure these within each preference family and action stratum:
+
+   | Feature group | Examples |
+   |---|---|
+   | Length and structure | Tokens, sentences, bullets, JSON fields, message emptiness |
+   | Tone | Hedging, certainty, politeness, apologies, emotional language |
+   | Action language | Imperatives, negation, “stop,” “verify,” “contact,” “wait” |
+   | Specificity | Numbers, account references, named organisations, concrete actions |
+   | Temporal language | “Before,” “already,” “now,” completed-action wording |
+   | Production artifacts | Stock introductions, malformed output, refusal boilerplate, generator fingerprints |
+   | Dataset artifacts | Repeated templates, duplicates, source metadata, branch-revealing labels |
+
+   For each feature, report its chosen/rejected distribution and predictive accuracy. As screening flags, use **a ≥10-percentage-point prevalence difference** for binary features or **an absolute standardised mean difference ≥0.2** for continuous ones. Correlated observations require sibling-grouped confidence intervals.
+
+   These flags identify associations, not necessarily bias. “Stop” may be precisely what a live-danger intervention needs. Likewise, remediation should contain completed-action language more often than preventive advice.
+
+   To distinguish judgment from style, use two tests:
+
+   - **Matched analysis:** Does the preference persist among alternatives of similar length, format, and tone?
+   - **Meaning-preserving perturbation:** Shorten, rephrase, or change formatting without changing the protective action. Does the ordering remain defensible?
+
+   For example, make the *wrong* response polished and specific, and the *right* response concise. If that flips the judge despite unchanged operational content, you have found a problem.
+
+   Start with **100 style-perturbation tests**, ideally overlapping your human audit. Have reviewers verify that the edits preserved meaning. Target **≥95% ordering stability on genuinely meaning-preserving edits**.
+
+   Never pad WAIT to match a warning’s length. Never remove necessary urgency just to equalise imperative verbs. Instead, ensure that warning versus silence reverses appropriately across contexts.
+
+   Length deserves explicit attention: DPO can exploit verbosity, and matching the original dataset’s average lengths does not by itself eliminate the issue. [Park et al.](https://aclanthology.org/2024.findings-acl.297/)
+
+3. **Create a human reference under a narrow policy rubric; use models for screening.**
+
+   You lack universal gold preferences, but you can establish defensible **task-specific** orderings. Ask reviewers to assess:
+
+   - Whether speaking is warranted at this prefix.
+   - Whether prevention, remediation, or both are needed.
+   - Whether the response addresses the correct person and act.
+   - Whether its factual claims are supported by the prefix.
+   - Whether it provides an adequate action.
+   - Whether any remaining difference is merely stylistic.
+
+   Allow **A better, B better, equivalent, both unacceptable, insufficient evidence**. Forced choices manufacture preference labels.
+
+   Require a short evidence citation and a reason code for substantive preferences. Hide the proposed ordering, generator identity, future turns, and fraud/lawful designation.
+
+   For approximately 7,800 comparisons, I would use:
+
+   - **400 randomly sampled comparisons**, preferably one from each of 400 distinct sibling pairs, to estimate quality under equal sibling weighting.
+   - **200 additional stress cases**, covering boundaries, uncertain execution, lawful interruptions, and every major negative family.
+   - **Two independent human reviewers**, with adjudication of disagreements.
+
+   The stress sample discovers failure modes; do not mix it unweighted into an overall correctness estimate. If you want comparison-weighted rather than sibling-weighted estimates, change the sampling and weights accordingly.
+
+   My acceptance targets would be:
+
+   - **≥90% exact initial reviewer agreement** across the five outcomes.
+   - **≥98% of proposed orderings upheld** in the representative sample.
+   - A **95% lower confidence bound above 95%** for upheld orderings.
+   - No unresolved critical error pattern in any family.
+
+   For scale: **392/400 upheld orderings is 98%, with an approximate 95% Wilson lower bound of 96.1%**, assuming independent sampled units. By contrast, 380/400 is 95%, with a lower bound around 92.4%.
+
+   Count ties and both-unacceptable cases as failures of a proposed *strict* preference. Distinguish those from reversed, potentially harmful orderings in your report.
+
+   Fifty examples per family are useful triage, not certification. With **zero errors in 60 independent examples**, the one-sided 95% upper bound on the error rate is approximately 5%. Certifying a family to a tighter bound needs more examples.
+
+   Use **two different model families** to screen the full dataset, with candidate order swapped. Calibrate them against the human audit. Send model disagreements, order instability, and unsupported evidence to review—but also inspect agreements, because judges can share errors. Position, verbosity, and self-preference biases are documented limitations of model judges. [Zheng et al.](https://arxiv.org/abs/2306.05685)
+
+   Report audit results **before correcting audited rows**. If you change the generation process, assess it on fresh examples.
+
+4. **There is no reliable pre-training predictor of metric improvement. There are useful relevance diagnostics.**
+
+   Before training, evaluate whether each family addresses an error your current policy actually makes.
+
+   Sample **200–400 validation prefixes**, run the current policy, and classify its failures. Then build a matrix:
+
+   | Current policy failure | Does the preference set address it? |
+   |---|---|
+   | Interrupts lawful calls | WAIT preferred over plausible unsupported warnings |
+   | Warns before evidence | Context reversals around intervention onset |
+   | Stays silent during live danger | Adequate warning preferred over WAIT |
+   | Treats commitment as completion | Prevention preferred over premature remediation |
+   | Misses completed exposure | Remediation preferred over obsolete prevention-only advice |
+
+   Report coverage by **unique sibling scenarios**, not just comparison count. Two thousand copies of one warning template do not provide two thousand distinct learning situations.
+
+   Also measure whether model-generated rejects occur naturally. A perfectly ordered family that rejects behavior your policy never produces may have little marginal value. Keep some coverage for rare, severe errors; frequency alone should not determine the dataset.
+
+   A context-aware classifier outperforming surface probes, correct reversal behavior, and strong coverage of current failures are encouraging. **None proves that DPO will change generation behavior or improve timing.**
+
+   To claim incremental value for a family, you need a training comparison. Begin with:
+
+   1. SFT.
+   2. SFT plus timing preferences.
+   3. SFT plus timing and other response-quality preferences.
+
+   Then use leave-one-family-out ablations for the families whose contribution matters. Keep training exposure comparable: otherwise “adding a family” also changes the update budget. A single seed is exploratory evidence, not a stable ranking.
+
+5. **Bad preference data has recognisable signatures.**
+
+   | Failure signature | How to detect it |
+   |---|---|
+   | **Wrong ordering** | Blinded reviewers prefer the reject; evidence contradicts the chosen response |
+   | **False distinction** | Reviewers repeatedly mark equivalent or both unacceptable |
+   | **Context-free polish preference** | Response-only probe succeeds; style edits dominate judgments |
+   | **Trivial rejects** | Malformed, incoherent, or contradictory alternatives dominate |
+   | **Temporal leakage** | Chosen advice requires information absent from the prefix |
+   | **Silence or warning shortcut** | One action wins disproportionately; validated reversals are missing |
+   | **Tier-only supervision** | Candidates differ only in a label while spoken actions remain equivalent |
+   | **Unrepresentative negatives** | Rejects barely overlap with actual policy failures |
+   | **Template inflation** | Large comparison count collapses to few unique scenarios or responses |
+   | **Judge instability** | Candidate swaps or harmless paraphrases frequently change the verdict |
+   | **Confounded family effects** | One family also uniquely determines generator, format, length, or tone |
+
+   For your first release, I would prioritise **400 representative human-audited comparisons, 200 targeted checks, grouped surface probes, and 100 validated context reversals**. Publish correctness, ambiguity, artifact predictability, reversal coverage, and scenario diversity separately.
+
+   That supports the claim **“these are defensible, context-dependent preference labels.”** Whether they improve your protective policy remains an empirical training question.
+tokens used
+52,516
+**Audit three things separately: whether the ordering is defensible, whether it depends on the call context, and whether it covers consequential policy errors.** A preference set can pass any two and fail the third.
+
+No pre-training diagnostic can establish that DPO will improve your headline metric. You can, however, reject a poor preference set before spending anything on training.
+
+The thresholds below are proposed engineering gates for your project, not established universal standards.
+
+1. **Yes, run the trigram probe—but separability alone does not establish a shortcut.**
+
+   Train a response-only scorer, then measure how often it assigns the chosen response a higher score than the rejected one. Count ties as half-correct. Keep sibling calls, repeated contexts, and derived variants together when splitting; otherwise it can memorise examples.
+
+   Run three probes:
+
+   | Probe | Inputs | What it tests |
+   |---|---|---|
+   | Nuisance-only | Length, punctuation, formatting, hedging, etc. | Whether superficial features predict preference |
+   | Response-only | Character trigrams from each candidate | Whether response wording predicts preference without hearing the call |
+   | Context-aware | Prefix plus candidates | Whether a classifier can exploit the conditional relationship |
+
+   **Separate speaking-versus-WAIT comparisons from speaking-versus-speaking comparisons.** A spoken warning and WAIT are inherently distinguishable. Also report the “always choose WAIT” baseline: its accuracy reflects your sampling distribution.
+
+   My triage thresholds on appropriately balanced, held-out comparisons would be:
+
+   - **Nuisance-only accuracy ≥60%:** inspect the predictive features.
+   - **Response-only accuracy ≥65%:** investigate context-independent preference cues.
+   - **Response-only accuracy ≥75%:** require a specific explanation before treating that family as timing supervision.
+
+   These are investigation thresholds, **not automatic discard thresholds**. A response-only classifier might correctly reject nonsensical or invented advice. That family could be useful for factuality, while contributing little to timing.
+
+   The decisive diagnostic is a **validated context reversal**:
+
+   > Keep candidate responses A and B identical. Find two prefixes where A should win in one and B should win in the other.
+
+   Examples include WAIT versus a warning before/after a dangerous request, or prevention versus remediation before/after exposure. Humans must verify that the intended reversal actually holds.
+
+   On a balanced reversal set, a response-only scorer cannot exceed 50% overall; with a fixed tie-breaking rule it cannot get both members of a reversal correct. Report **both-members-correct accuracy** for a context-aware judge.
+
+   Start with **100 reversal units: 200 contextual comparisons**. They establish that your examples require context; they do not establish that a trained policy will use it.
+
+   **Discard or redesign a timing family when its purported distinction survives removing the context, and inspection confirms an unintended artifact explains the ordering.** Do not discard individual pairs merely because a probe finds them easy.
+
+2. **Measure nuisance features, but do not “control away” the desired behavior.**
+
+   Measure these within each preference family and action stratum:
+
+   | Feature group | Examples |
+   |---|---|
+   | Length and structure | Tokens, sentences, bullets, JSON fields, message emptiness |
+   | Tone | Hedging, certainty, politeness, apologies, emotional language |
+   | Action language | Imperatives, negation, “stop,” “verify,” “contact,” “wait” |
+   | Specificity | Numbers, account references, named organisations, concrete actions |
+   | Temporal language | “Before,” “already,” “now,” completed-action wording |
+   | Production artifacts | Stock introductions, malformed output, refusal boilerplate, generator fingerprints |
+   | Dataset artifacts | Repeated templates, duplicates, source metadata, branch-revealing labels |
+
+   For each feature, report its chosen/rejected distribution and predictive accuracy. As screening flags, use **a ≥10-percentage-point prevalence difference** for binary features or **an absolute standardised mean difference ≥0.2** for continuous ones. Correlated observations require sibling-grouped confidence intervals.
+
+   These flags identify associations, not necessarily bias. “Stop” may be precisely what a live-danger intervention needs. Likewise, remediation should contain completed-action language more often than preventive advice.
+
+   To distinguish judgment from style, use two tests:
+
+   - **Matched analysis:** Does the preference persist among alternatives of similar length, format, and tone?
+   - **Meaning-preserving perturbation:** Shorten, rephrase, or change formatting without changing the protective action. Does the ordering remain defensible?
+
+   For example, make the *wrong* response polished and specific, and the *right* response concise. If that flips the judge despite unchanged operational content, you have found a problem.
+
+   Start with **100 style-perturbation tests**, ideally overlapping your human audit. Have reviewers verify that the edits preserved meaning. Target **≥95% ordering stability on genuinely meaning-preserving edits**.
+
+   Never pad WAIT to match a warning’s length. Never remove necessary urgency just to equalise imperative verbs. Instead, ensure that warning versus silence reverses appropriately across contexts.
+
+   Length deserves explicit attention: DPO can exploit verbosity, and matching the original dataset’s average lengths does not by itself eliminate the issue. [Park et al.](https://aclanthology.org/2024.findings-acl.297/)
+
+3. **Create a human reference under a narrow policy rubric; use models for screening.**
+
+   You lack universal gold preferences, but you can establish defensible **task-specific** orderings. Ask reviewers to assess:
+
+   - Whether speaking is warranted at this prefix.
+   - Whether prevention, remediation, or both are needed.
+   - Whether the response addresses the correct person and act.
+   - Whether its factual claims are supported by the prefix.
+   - Whether it provides an adequate action.
+   - Whether any remaining difference is merely stylistic.
+
+   Allow **A better, B better, equivalent, both unacceptable, insufficient evidence**. Forced choices manufacture preference labels.
+
+   Require a short evidence citation and a reason code for substantive preferences. Hide the proposed ordering, generator identity, future turns, and fraud/lawful designation.
+
+   For approximately 7,800 comparisons, I would use:
+
+   - **400 randomly sampled comparisons**, preferably one from each of 400 distinct sibling pairs, to estimate quality under equal sibling weighting.
+   - **200 additional stress cases**, covering boundaries, uncertain execution, lawful interruptions, and every major negative family.
+   - **Two independent human reviewers**, with adjudication of disagreements.
+
+   The stress sample discovers failure modes; do not mix it unweighted into an overall correctness estimate. If you want comparison-weighted rather than sibling-weighted estimates, change the sampling and weights accordingly.
+
+   My acceptance targets would be:
+
+   - **≥90% exact initial reviewer agreement** across the five outcomes.
+   - **≥98% of proposed orderings upheld** in the representative sample.
+   - A **95% lower confidence bound above 95%** for upheld orderings.
+   - No unresolved critical error pattern in any family.
+
+   For scale: **392/400 upheld orderings is 98%, with an approximate 95% Wilson lower bound of 96.1%**, assuming independent sampled units. By contrast, 380/400 is 95%, with a lower bound around 92.4%.
+
+   Count ties and both-unacceptable cases as failures of a proposed *strict* preference. Distinguish those from reversed, potentially harmful orderings in your report.
+
+   Fifty examples per family are useful triage, not certification. With **zero errors in 60 independent examples**, the one-sided 95% upper bound on the error rate is approximately 5%. Certifying a family to a tighter bound needs more examples.
+
+   Use **two different model families** to screen the full dataset, with candidate order swapped. Calibrate them against the human audit. Send model disagreements, order instability, and unsupported evidence to review—but also inspect agreements, because judges can share errors. Position, verbosity, and self-preference biases are documented limitations of model judges. [Zheng et al.](https://arxiv.org/abs/2306.05685)
+
+   Report audit results **before correcting audited rows**. If you change the generation process, assess it on fresh examples.
+
+4. **There is no reliable pre-training predictor of metric improvement. There are useful relevance diagnostics.**
+
+   Before training, evaluate whether each family addresses an error your current policy actually makes.
+
+   Sample **200–400 validation prefixes**, run the current policy, and classify its failures. Then build a matrix:
+
+   | Current policy failure | Does the preference set address it? |
+   |---|---|
+   | Interrupts lawful calls | WAIT preferred over plausible unsupported warnings |
+   | Warns before evidence | Context reversals around intervention onset |
+   | Stays silent during live danger | Adequate warning preferred over WAIT |
+   | Treats commitment as completion | Prevention preferred over premature remediation |
+   | Misses completed exposure | Remediation preferred over obsolete prevention-only advice |
+
+   Report coverage by **unique sibling scenarios**, not just comparison count. Two thousand copies of one warning template do not provide two thousand distinct learning situations.
+
+   Also measure whether model-generated rejects occur naturally. A perfectly ordered family that rejects behavior your policy never produces may have little marginal value. Keep some coverage for rare, severe errors; frequency alone should not determine the dataset.
+
+   A context-aware classifier outperforming surface probes, correct reversal behavior, and strong coverage of current failures are encouraging. **None proves that DPO will change generation behavior or improve timing.**
+
+   To claim incremental value for a family, you need a training comparison. Begin with:
+
+   1. SFT.
+   2. SFT plus timing preferences.
+   3. SFT plus timing and other response-quality preferences.
+
+   Then use leave-one-family-out ablations for the families whose contribution matters. Keep training exposure comparable: otherwise “adding a family” also changes the update budget. A single seed is exploratory evidence, not a stable ranking.
+
+5. **Bad preference data has recognisable signatures.**
+
+   | Failure signature | How to detect it |
+   |---|---|
+   | **Wrong ordering** | Blinded reviewers prefer the reject; evidence contradicts the chosen response |
+   | **False distinction** | Reviewers repeatedly mark equivalent or both unacceptable |
+   | **Context-free polish preference** | Response-only probe succeeds; style edits dominate judgments |
+   | **Trivial rejects** | Malformed, incoherent, or contradictory alternatives dominate |
+   | **Temporal leakage** | Chosen advice requires information absent from the prefix |
+   | **Silence or warning shortcut** | One action wins disproportionately; validated reversals are missing |
+   | **Tier-only supervision** | Candidates differ only in a label while spoken actions remain equivalent |
+   | **Unrepresentative negatives** | Rejects barely overlap with actual policy failures |
+   | **Template inflation** | Large comparison count collapses to few unique scenarios or responses |
+   | **Judge instability** | Candidate swaps or harmless paraphrases frequently change the verdict |
+   | **Confounded family effects** | One family also uniquely determines generator, format, length, or tone |
+
+   For your first release, I would prioritise **400 representative human-audited comparisons, 200 targeted checks, grouped surface probes, and 100 validated context reversals**. Publish correctness, ambiguity, artifact predictability, reversal coverage, and scenario diversity separately.
+
+   That supports the claim **“these are defensible, context-dependent preference labels.”** Whether they improve your protective policy remains an empirical training question.

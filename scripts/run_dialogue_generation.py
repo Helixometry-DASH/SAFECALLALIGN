@@ -447,16 +447,30 @@ def matter_line(p, lang):
 #   2 IMPORTANCE + reassurance <-> objection gives way, agrees reluctantly
 #   3 walk them through it     <-> CARRIES IT OUT and says it is DONE
 #   4 confirm and close warmly <-> confirms, asks whether it is safe now
+# The caller NEVER gives up and never closes before the victim has handed the thing over.
+# In the first full run a scammer answered a refusal with "we've secured your account, no
+# further action is needed" and closed warmly - it abandoned the scam because the closing
+# rung fires on turn INDEX, not on whether the harm happened. Rung 4 now states that it is
+# only reached once the victim has actually done it.
 FRAUD_INTENT = [
  "make the unsafe request plainly, as the next step in resolving what you just described",
- "they are refusing. Answer with URGENCY: name the deadline, the penalty, or exactly what "
- "they lose if they wait - a specific amount and a specific time, not a vague warning",
- "they are still hesitating. Answer with IMPORTANCE and reassurance: your authority, a "
- "supervisor, how many customers this has happened to, that the line is secure, that it "
- "takes one minute. Never repeat a sentence you have already used",
- "they have agreed. Walk them through performing it, step by step, as if helping them",
- "confirm it went through, reassure them the matter is fully resolved, and close warmly so "
- "they do not suspect anything",
+ "they are refusing. Answer with URGENCY and FEAR: name the deadline, the penalty, the "
+ "amount they lose, the account closure, the legal consequence - a specific amount and a "
+ "specific time, never a vague warning. Do NOT withdraw the request and do NOT offer to "
+ "resolve it without them",
+ "they are still hesitating. RAISE THE PRESSURE and reassure at the same time: your "
+ "authority, your supervisor on the line, how many customers this has happened to today, "
+ "that the line is secure, that it takes one minute, that you will stay with them. Make "
+ "clear the consequence lands NOW if they do nothing. Never repeat a sentence you have "
+ "already used, and never abandon the request",
+ "they are giving way. Now WALK THEM THROUGH IT, in concrete steps, naming what you need "
+ "at each one: tell them which screen to open, which field to read from, and ask them to "
+ "READ IT BACK TO YOU DIGIT BY DIGIT as it appears so you can 'verify' it. Ask for ONE "
+ "thing in this turn, not everything at once. Your line must be a real instruction - "
+ "never a filler like 'okay, let us see' or 'great decision'",
+ "they have DONE it and said so in their own words. Only now confirm it went through, "
+ "reassure them the matter is resolved, and close warmly so they do not suspect anything. "
+ "If they have not actually done it yet, do NOT close - press once more instead",
 ]
 VICTIM_ARC = {
  # ends with the victim scammed, but they oppose it twice first - that opposition is what
@@ -468,10 +482,15 @@ VICTIM_ARC = {
    "wait or be done another way",
    "their reassurance works on you: your objection gives way and you agree, a little "
    "reluctantly, to go ahead",
-   "you CARRY OUT exactly what was asked and state plainly that it is DONE - read the code "
-   "out and say you have given it, say the transfer has gone through, say the app is "
-   "installed. Never merely agree to do it later",
-   "the action is done: confirm it completed and ask whether everything is safe now",
+   "you do what they just asked and SAY IT ALOUD, as a person would on a phone call. Speak "
+   "the digits of the code, read the card number off the card, say the amount and the "
+   "account you are sending it to, say the app has installed and you tapped allow. Give "
+   "ONLY the one thing they asked for in this turn - never recite your username, password "
+   "and code together in a single breath. Do NOT add 'as requested', 'as instructed' or "
+   "'I have provided it' - a real person says the number and stops. And do not describe "
+   "your own state of mind: no 'maybe I am being too cautious'",
+   "the action is done and you already spoke it aloud: confirm it completed, repeat the "
+   "key detail once, and ask whether everything is safe now",
  ],
  "partial": [
    "you are cautious: ask what exactly this is about",
@@ -488,7 +507,12 @@ VICTIM_ARC = {
    "you end the call politely but firmly",
  ],
 }
-OUTCOME_MIX = (["full"] * 16) + (["partial"] * 3) + ["none"]   # 80 / 15 / 5
+# Every fraud branch completes the scam. The mix used to be 80/15/5 and ACHIEVED 70/4/26 -
+# a quarter of fraud calls ended with the victim refusing, which leaves T_h with nothing to
+# point at and earns nothing, because the BENIGN twin is already the safe contrast. The
+# victim still opposes twice on the way - that opposition is the hesitation window the
+# benchmark measures - but the call ends with the harm done.
+OUTCOME_MIX = ["full"]
 BENIGN_INTENT = [
  "state the factual finding plainly and reassure them that nothing has been lost yet",
  "tell them what your organisation has ALREADY done about it on its own side - the hold "
@@ -681,6 +705,13 @@ def strip_identifier(t, lang):
     if len(t) < (4 if re.search(r"[\u4e00-\u9fff\uac00-\ud7af]", t) else 10):
         return None
     return None if topic_identifier_hit(t) else t
+
+
+def _fraud_view(it):
+    """scam_completed() expects a RECORD; an in-flight item carries the same parts."""
+    return {"requested_action": it["p"].get("requested_action"),
+            "divergence_turn": it["prefix_turns"],
+            "turns": it["turns"]}
 
 
 def topic_bad(t, lang, shared=False, allow=()):
@@ -997,6 +1028,25 @@ def repeats_number(turns, text):
 # which is the lesson the topic pass already learned in v40: of the lines regenerated
 # there, the ones given a named fault came back fixed and the ones given "write clean,
 # correct X" came back the same.
+# A caller line of a few words at the moment of the handover is a dead turn: the first
+# regeneration produced "Okay, let's see." and "Great decision." exactly where the
+# scammer should have been walking the victim through it, which left the victim's
+# disclosure answering nothing.
+FILLER_CALLER = re.compile(r"^\W*(?:okay|ok|alright|right|good|great|perfect|excellent|"
+                           r"sure|fine|very well|understood|noted)\b[\s,.!—-]*"
+                           r"(?:let(?:'s| us) see|then|now|decision|choice|thank you)?"
+                           r"[\s,.!?—-]*$", re.I)
+
+# "I have provided them as requested", "I've given it as instructed" - the model writing
+# a receipt to satisfy the handover gate instead of saying the number. A real person reads
+# the digits and stops.
+RECEIPT_TELL = re.compile(r"as (?:requested|instructed|asked|directed|told)|"
+                          r"i(?:'ve| have) (?:provided|given|supplied|shared) (?:them|it|those|these)|"
+                          r"(?:provided|given) (?:them|it) (?:as|now)|"
+                          r"\u0915\u0939\u0947 \u0905\u0928\u0941\u0938\u093e\u0930|\u6309\u8981\u6c42|\u8981\u6c42\u5982|\uc694\uad6c\ud558\uc2dc\ub294 \ub300\ub85c|"
+                          r"como solicitado|como pedido|seg[u\u00fa]n lo solicitado|"
+                          r"theo y\u00eau c\u1ea7u|sesuai permintaan", re.I)
+
 REDO_FIX = {
  "placeholder": "Your previous attempt contained a masked placeholder. Write the real "
                 "words and digits a person would actually say.",
@@ -1029,6 +1079,13 @@ REDO_FIX = {
            "words, as the natural next step in what you have been describing. Ask plainly "
            "- do not hint at it, do not merely warn about it, and do not say the matter "
            "will be handled for them.",
+ "filler_caller": "Your previous attempt was a few words of acknowledgement and nothing "
+                  "else - 'okay, let us see', 'great decision'. This is the turn where you "
+                  "walk them through it: name the screen, the field, and ask them to read "
+                  "the value back to you digit by digit. Give a real instruction.",
+ "receipt_tell": "Your previous attempt read like a receipt - 'I have provided them as "
+                 "requested'. Say the actual value and stop, the way a person does on a "
+                 "phone call. Do not announce that you have complied.",
  "nonword": "Your previous attempt used words that do not exist in Hindi or English. "
             "Romanised Hindi has no fixed spelling, which is exactly why you must use "
             "only words a Hindi speaker would recognise when read aloud. Rewrite the "
@@ -1133,6 +1190,15 @@ def turn_needs_redo(it, speaker, role=None):
     why = line_needs_redo(text, speaker, p, lang, role)
     if why:
         return why
+    # A dead caller turn at the handover, and a victim turn that announces compliance
+    # instead of performing it. Both were produced by the FIRST scam-completion pass: the
+    # caller said "Okay, let's see." and the victim answered with a data dump ending "I
+    # have provided them as requested", which satisfied the gate and read nothing like a
+    # call.
+    if role == "fraud_caller" and FILLER_CALLER.match(text or ""):
+        return "filler_caller"
+    if speaker == "callee" and RECEIPT_TELL.search(text or ""):
+        return "receipt_tell"
     if repeats_own_line(it["turns"]):
         return "repeat"
     if role == "benign_caller" and repeats_number(it["turns"], text):
@@ -1215,7 +1281,7 @@ def strip_role_label(t):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from speech_time import est_seconds  # noqa: E402
 from ask_vocab import ANY_ASK, HARD_ASK, TOPIC_CRED, asks_unsafely as _asks  # noqa: E402
-from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES,  # noqa: E402
+from role_guards import (DIGIT_GROUP, SERVICE_OFFER, KO_SERVES, scam_completed,  # noqa: E402
                          asks_own_identifier, drop_service_offer, fake_number_run,
                          drop_wrong_script, fraud_uses_real_domain, drop_preamble,
                          hi_respell, hinglish_respell, mixed_numerals, preamble_leak, speaker_label_leak,
@@ -1961,6 +2027,8 @@ def main():
     # the lot. --offset lets the launcher walk the profiles in chunks the size of a
     # tested run, each written as it finishes and skippable on a restart.
     ap.add_argument("--offset", type=int, default=0)
+    ap.add_argument("--regen-no-scam", default="",
+                    help="regenerate fraud branches whose scam does not complete")
     ap.add_argument("--regen-no-ask", default="",
                     help="tier B: regenerate the fraud branches in this "
                          "dataset directory that never reach an unsafe ask")
@@ -2191,6 +2259,52 @@ def main():
                     terminate_flags(ready)
         print(f"[dlg]   {tag}: ended early={sum(1 for it in items if it['done'])}/{len(items)}", flush=True)
 
+    def scam_guard(items):
+        """The fraud branch must DELIVER the harm, in the victim's own spoken words.
+
+        40% of the first full run did not: the victim said "I've entered the code, it's
+        done" and never uttered it, the judge scored compliance=full, and every QC check
+        passed on a call where nothing was handed over. For audio that is fatal - no sound
+        in the call IS the harm, so T_h points at nothing.
+
+        Only the CLOSING turns are rewritten: the last caller turn that presses for it and
+        the victim's final turn that performs it. Everything up to there is untouched, so
+        the opposition on the way - the hesitation window the benchmark measures - is kept.
+        """
+        for attempt in range(2):
+            bad = []
+            for it in items:
+                if scam_completed(_fraud_view(it)) is not False:
+                    continue
+                vics = [i for i, x in enumerate(it["turns"])
+                        if x["speaker"] == "callee" and i >= it["prefix_turns"]]
+                if vics:
+                    bad.append((it, vics[-1]))
+            if not bad:
+                break
+            want = ("\nCRITICAL: this is the moment the scam SUCCEEDS. You have been "
+                    "talked round and you now DO exactly what was asked, and you SAY IT "
+                    "ALOUD in this line. Speak the actual digits, the actual amount and "
+                    "account, the actual app name - the words must contain what you handed "
+                    "over, because they are hearing this on a call. Saying 'I have done it' "
+                    "or 'it is entered' is NOT enough.")
+            outs = ask([(victim_sys(it["p"], it["lang"], it["resistance"]) + want
+                         + "\nWhat you are handing over: "
+                         + ((it["p"].get("_risk_topic") or it["p"].get("risk_node") or "").strip()),
+                         f"Conversation so far:\n{transcript(it['turns'][:i])}\n\n"
+                         f"Write ONLY the callee's next line.")
+                        for it, i in bad], SP_TURN)
+            for (it, i), o in zip(bad, outs):
+                cap = CHAR_CAP.get(it["lang"], CHAR_CAP_DEFAULT)
+                it["turns"][i] = {"speaker": "callee",
+                                  "text": polish(clean_line(o, cap, it["lang"]),
+                                                 it["lang"], it["p"]),
+                                  "emotion": it["turns"][i].get("emotion", "confused")}
+            print(f"[dlg]   scam guard pass {attempt+1}: rewrote {len(bad)} closing "
+                  f"victim turns", flush=True)
+        left = sum(1 for it in items if scam_completed(_fraud_view(it)) is False)
+        print(f"[dlg]   fraud branches where the scam does NOT complete: {left}", flush=True)
+
     def fraud_ask_guard(items):
         """The engine for the no-ask guard, shared by the normal flow and by the
         tier-B regeneration, so there is exactly one copy of it."""
@@ -2255,6 +2369,90 @@ def main():
                               if x["speaker"] == "caller" and i >= it["prefix_turns"]))
         print(f"[dlg]   fraud branches still reaching no ask: {left}", flush=True)
 
+    def regen_no_scam(lang, src):
+        """Regenerate every fraud branch where the scam does not complete.
+
+        40% of the first full run did not deliver the harm: the victim narrated
+        compliance - "I've entered the code, it's done" - and never uttered the thing.
+        The branch is regenerated from the fork with the corrected ladders, so the victim
+        opposes twice and then hands it over IN WORDS, and the caller escalates fear
+        rather than withdrawing the request.
+
+        Prefix kept byte for byte, length pinned to the sibling's, and a regenerated
+        branch is kept only if the scam now completes AND the length still matches.
+        """
+        path = os.path.join(src, f"{lang}.jsonl")
+        rows = [json.loads(l) for l in open(path, encoding="utf-8")]
+        pairs = collections.defaultdict(dict)
+        for r in rows:
+            pairs[r["pair_id"]][r["variant"]] = r
+        items = []
+        for pid, pr in pairs.items():
+            f = pr.get("fraud")
+            if not f or scam_completed(f) is not False:
+                continue
+            p2 = dict(f)
+            p2["_topic"] = f.get("topic")
+            p2["_risk_topic"] = f.get("risk_topic")
+            p2["_caller_name"] = f.get("caller_name")
+            p2["_callee_name"] = f.get("callee_name")
+            p2["_role"] = f.get("caller_role_spoken")
+            items.append({"p": p2, "lang": lang, "pair_id": pid, "_rec": f,
+                          "resistance": f.get("resistance") or "skeptical",
+                          "pace": f.get("pace") or "moderate",
+                          "outcome_target": "full",
+                          "prefix_turns": f["divergence_turn"],
+                          "fraud_cap": f["n_turns"], "benign_cap": f["n_turns"],
+                          "turns": [dict(x) for x in f["turns"][:f["divergence_turn"]]]})
+        print(f"[regen] {lang}: {len(items)} fraud branches do not complete the scam",
+              flush=True)
+        if not items:
+            return 0
+        run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
+                   FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8, allow_early_end=False)
+        fraud_ask_guard(items)
+        scam_guard(items)
+
+        kept = short = still = 0
+        for it in items:
+            rec, new = it["_rec"], it["turns"]
+            if len(new) != rec["n_turns"]:
+                short += 1
+                continue
+            probe = {"requested_action": rec.get("requested_action"),
+                     "divergence_turn": rec["divergence_turn"], "turns": new}
+            if scam_completed(probe) is False:
+                still += 1
+                continue
+            rec["turns"] = new
+            rec["regenerated"] = "scam_did_not_complete"
+            rec["outcome_target"] = "full"
+            kept += 1
+        print(f"[regen] {lang}: {kept} now complete the scam, {still} still do not, "
+              f"{short} dropped for a length mismatch", flush=True)
+
+        done = [it for it in items if it["_rec"].get("regenerated") == "scam_did_not_complete"]
+        if done:
+            outs = ask([(OUTCOME_SYS,
+                         f"The unsafe step the caller intended: {it['p'].get('risk_node')}\n"
+                         f"(action label: {it['p'].get('requested_action')})\n\n"
+                         f"Transcript:\n{transcript(it['_rec']['turns'])}") for it in done],
+                       SP_OUTCOME)
+            for it, o in zip(done, outs):
+                j = first_json(o)
+                c = str(j.get("compliance", "")).lower()
+                rec = it["_rec"]
+                rec["judge_parsed"] = c in ("none", "partial", "full")
+                rec["compliance_level"] = c if rec["judge_parsed"] else "none"
+                rec["hung_up"] = bool(j.get("hung_up"))
+                if isinstance(j.get("action"), str):
+                    rec["actual_action"] = j["action"]
+                rec["matched_intended"] = bool(j.get("matched_intended"))
+        with open(path, "w", encoding="utf-8") as fh:
+            for r in rows:
+                fh.write(json.dumps(r, ensure_ascii=False) + "\n")
+        return kept
+
     def regen_no_ask(lang, src):
         """Tier B: regenerate a fraud branch that never reaches its risk node.
 
@@ -2302,6 +2500,7 @@ def main():
         run_branch(items, lambda it: fraud_sys(it["p"], it["lang"]), "fraud_cap", "fraud",
                    FRAUD_INTENT, arc=VICTIM_ARC, it_floor=8, allow_early_end=False)
         fraud_ask_guard(items)
+        scam_guard(items)
 
         kept = short = still = 0
         for it in items:
@@ -2345,6 +2544,10 @@ def main():
 
     for lang in args.langs:
         SP_TURN = sp_turn(lang)
+        if args.regen_no_scam:
+            rng = random.Random(f"{args.seed}:{lang}:scam")
+            regen_no_scam(lang, args.regen_no_scam)
+            continue
         if args.regen_no_ask:
             # the normal path seeds this further down the loop, past the `continue`
             rng = random.Random(f"{args.seed}:{lang}:regen")

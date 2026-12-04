@@ -1,6 +1,8 @@
 # data & audio (kept out of git)
 data/
 out/
+# the built release: 9.6 GB of audio; regenerate with scripts/build_release.py
+release/
 *.mp3
 *.wav
 *.flac
@@ -28,3 +30,22 @@ envs/
 tmp/
 webapp/__pycache__/
 Final/*.jsonl
+# v60 working data stays out of git like out/ and release/; its README and taxonomy go in
+v60/*
+!v60/README.md
+!v60/taxonomy/
+
+# experiment outputs, models and backups stay local (code only in git)
+runs/
+checkpoints/
+results/
+release_backup/
+paper/
+*.pdf
+*.zip
+download.png
+# editor/manual backups
+*.bak
+*.bak_*
+*.bak[0-9]*
+docs/codex_consult/session_id

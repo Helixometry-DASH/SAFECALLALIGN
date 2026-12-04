@@ -1,0 +1,304 @@
+regions:
+  US:
+    name: United States
+    currency:
+      code: USD
+      symbol: $
+    spelling: American
+    fiction_phone: 555-01xx (e.g. (312) 555-0147)
+    payment_rails:
+    - Zelle
+    - ACH transfer
+    - wire transfer
+    - Venmo
+    - Cash App
+    - gift cards
+    report_channel: the FTC at ReportFraud.ftc.gov, or the FBI's IC3
+    entities:
+      banks:
+      - Chase
+      - Bank of America
+      - Wells Fargo
+      - Citibank
+      - Capital One
+      - U.S. Bank
+      - PNC Bank
+      - Truist
+      - TD Bank
+      - Navy Federal Credit Union
+      payment:
+      - Zelle
+      - Venmo
+      - Cash App
+      - PayPal
+      - Apple Pay
+      telecom:
+      - Verizon
+      - AT&T
+      - T-Mobile
+      courier:
+      - USPS
+      - UPS
+      - FedEx
+      - DHL
+      ecommerce:
+      - Amazon
+      - Walmart
+      - eBay
+      - Target
+      utility:
+      - PG&E
+      - Con Edison
+      - Duke Energy
+      - ComEd
+      agencies:
+      - IRS
+      - Social Security Administration
+      - Medicare
+      - FBI
+      - USCIS
+      - U.S. Customs and Border Protection
+      - Federal Trade Commission
+      - the DMV
+      tech:
+      - Microsoft
+      - Apple
+      - Google
+      - Norton
+      - McAfee
+      - Geek Squad
+      crypto:
+      - Coinbase
+      - Kraken
+      messaging:
+      - WhatsApp
+      - Facebook Messenger
+      insurer:
+      - State Farm
+      - GEICO
+      - UnitedHealthcare
+      lottery:
+      - Publishers Clearing House
+      - Powerball
+      - Mega Millions
+    facts:
+    - Zelle and Venmo send money instantly by phone number or email and cannot be reversed.
+    - A wire needs a routing number and account number.
+    - The IRS contacts people by letter first and never demands gift cards or crypto; Medicare is federal health insurance
+      for people 65+;
+    - the SSA handles Social Security numbers and benefits.
+    spelling_examples: color, center, check, license, zip code, cell phone
+  UK:
+    name: United Kingdom
+    currency:
+      code: GBP
+      symbol: £
+    spelling: British
+    fiction_phone: 'Ofcom drama ranges: 07700 900xxx (mobile), 020 7946 0xxx (London)'
+    payment_rails:
+    - Faster Payments
+    - bank transfer
+    - standing order
+    - gift cards
+    report_channel: Action Fraud, or call 159 to reach your bank
+    entities:
+      banks:
+      - Barclays
+      - HSBC UK
+      - Lloyds Bank
+      - NatWest
+      - Santander UK
+      - Halifax
+      - Nationwide
+      - Monzo
+      - Starling Bank
+      payment:
+      - PayPal
+      - Apple Pay
+      telecom:
+      - EE
+      - Vodafone
+      - O2
+      - Three
+      - BT
+      courier:
+      - Royal Mail
+      - Evri
+      - DPD
+      - Parcelforce
+      ecommerce:
+      - Amazon UK
+      - eBay
+      - Argos
+      utility:
+      - British Gas
+      - EDF Energy
+      - Octopus Energy
+      - Thames Water
+      agencies:
+      - HMRC
+      - DVLA
+      - DWP
+      - the Metropolitan Police
+      - the NHS
+      - the Home Office
+      - TV Licensing
+      tech:
+      - Microsoft
+      - Apple
+      - BT
+      - Norton
+      crypto:
+      - Coinbase
+      messaging:
+      - WhatsApp
+      insurer:
+      - Aviva
+      - Direct Line
+      lottery:
+      - The National Lottery
+      - NS&I Premium Bonds
+    facts:
+    - Faster Payments are instant bank transfers using a sort code and account number;
+    - HMRC handles tax, DVLA driving licences, DWP benefits; the NHS is the health service;
+    - Action Fraud takes fraud reports and 159 connects to your bank's fraud line.
+    spelling_examples: colour, centre, cheque, licence, postcode, mobile
+  CA:
+    name: Canada
+    currency:
+      code: CAD
+      symbol: C$
+    spelling: Canadian
+    fiction_phone: 555-01xx (e.g. (416) 555-0182)
+    payment_rails:
+    - Interac e-Transfer
+    - wire transfer
+    - gift cards
+    - bitcoin ATM
+    report_channel: the Canadian Anti-Fraud Centre
+    entities:
+      banks:
+      - RBC Royal Bank
+      - TD Canada Trust
+      - Scotiabank
+      - BMO
+      - CIBC
+      - Desjardins
+      payment:
+      - Interac e-Transfer
+      - PayPal
+      telecom:
+      - Rogers
+      - Bell
+      - Telus
+      courier:
+      - Canada Post
+      - Purolator
+      - UPS
+      - FedEx
+      ecommerce:
+      - Amazon.ca
+      - Walmart Canada
+      - Canadian Tire
+      utility:
+      - Hydro One
+      - BC Hydro
+      - Toronto Hydro
+      - Enbridge Gas
+      agencies:
+      - Canada Revenue Agency
+      - Service Canada
+      - the RCMP
+      - Canada Border Services Agency
+      - Immigration
+      - Refugees and Citizenship Canada
+      tech:
+      - Microsoft
+      - Apple
+      crypto:
+      - Wealthsimple
+      messaging:
+      - WhatsApp
+      insurer:
+      - Manulife
+      - Sun Life
+      lottery:
+      - Lotto 6/49
+      - OLG
+    facts:
+    - Interac e-Transfer sends money to an email or mobile number, sometimes with a security question;
+    - the CRA handles taxes and benefits, Service Canada handles SIN and EI, the RCMP is the federal police, the CBSA handles
+      customs;
+    - the Canadian Anti-Fraud Centre takes scam reports.
+    spelling_examples: colour, centre, cheque, licence, postal code, cell phone
+  AU:
+    name: Australia
+    currency:
+      code: AUD
+      symbol: A$
+    spelling: Australian
+    fiction_phone: 'ACMA fiction ranges: 0491 570 xxx (mobile), 02 5550 xxxx (landline)'
+    payment_rails:
+    - PayID
+    - Osko
+    - BPAY
+    - bank transfer
+    - gift cards
+    report_channel: Scamwatch, or ReportCyber
+    entities:
+      banks:
+      - Commonwealth Bank
+      - Westpac
+      - NAB
+      - ANZ
+      - ING Australia
+      - Bendigo Bank
+      payment:
+      - PayID
+      - BPAY
+      - PayPal
+      telecom:
+      - Telstra
+      - Optus
+      - Vodafone Australia
+      courier:
+      - Australia Post
+      - StarTrack
+      - DHL
+      ecommerce:
+      - Amazon Australia
+      - eBay Australia
+      - Kmart
+      utility:
+      - AGL
+      - Origin Energy
+      - EnergyAustralia
+      agencies:
+      - the Australian Taxation Office
+      - Services Australia
+      - myGov
+      - Medicare
+      - the Australian Federal Police
+      - the Department of Home Affairs
+      tech:
+      - Microsoft
+      - Apple
+      - Telstra
+      crypto:
+      - CoinSpot
+      messaging:
+      - WhatsApp
+      insurer:
+      - Medibank
+      - Bupa
+      - AAMI
+      lottery:
+      - Oz Lotto
+      - Powerball
+    facts:
+    - PayID lets you pay someone using their phone number or email instead of a BSB and account number; Osko makes it instant;
+    - BPAY is a bill-payment system using a biller code and reference number (not a person-to-person transfer);
+    - the ATO handles tax; Services Australia runs Centrelink and Medicare (public health insurance); myGov is the login for
+      those services;
+    - Scamwatch and ReportCyber take scam reports.
+    spelling_examples: colour, centre, licence, postcode, mobile, organise

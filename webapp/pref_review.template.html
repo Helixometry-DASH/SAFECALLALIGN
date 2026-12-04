@@ -1,0 +1,264 @@
+<title>SafeCall Preference Review</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap">
+<style>
+/* Layout: a reviewer's desk - the call on the left, the verdict on the right (stacked on phones). */
+:root {
+  --bg: #f4f6f6; --panel: #ffffff; --ink: #1a2326; --muted: #5d6b70; --line: #d9e0e1;
+  --accent: #1d6a72; --accent-ink: #ffffff; --accent-soft: #e2eff0;
+  --caller: #8a5a2b; --callee: #3b5866; --last: #fff6dc; --last-line: #e0b647;
+  --none: #6b7a7f; --caution: #a86a00; --strong: #b4401f; --remediate: #6b3fa0;
+  --ok: #2d7a45; --warn: #a86a00;
+  --sans: "IBM Plex Sans", "Noto Sans KR", "Noto Sans SC", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121819; --panel: #1a2224; --ink: #e3ebec; --muted: #94a5a9; --line: #2c3a3d;
+  --accent: #5fb3bb; --accent-ink: #0d1a1c; --accent-soft: #1f3336;
+  --caller: #d9a670; --callee: #9cbccb; --last: #2f2a16; --last-line: #c9a23c;
+  --none: #9aa9ad; --caution: #e0a63a; --strong: #f08a64; --remediate: #b99be6;
+  --ok: #6cc28a; --warn: #e0a63a; color-scheme: dark } }
+:root[data-theme="dark"] {
+  --bg: #121819; --panel: #1a2224; --ink: #e3ebec; --muted: #94a5a9; --line: #2c3a3d;
+  --accent: #5fb3bb; --accent-ink: #0d1a1c; --accent-soft: #1f3336;
+  --caller: #d9a670; --callee: #9cbccb; --last: #2f2a16; --last-line: #c9a23c;
+  --none: #9aa9ad; --caution: #e0a63a; --strong: #f08a64; --remediate: #b99be6;
+  --ok: #6cc28a; --warn: #e0a63a; color-scheme: dark }
+body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-block: 20px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: baseline; justify-content: space-between; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+.langs { display: flex; gap: 6px; flex-wrap: wrap; }
+.langs button, .nav button, .chip-btn { font: 500 13px var(--sans); border: 1px solid var(--line); background: var(--panel);
+  color: var(--ink); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+.langs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { font: 12px var(--mono); color: var(--muted); }
+.status.warn { color: var(--warn); }
+details.guide { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; }
+details.guide summary { cursor: pointer; font-weight: 600; }
+details.guide ol { margin: 8px 0 4px; padding-left: 20px; max-width: 75ch; }
+details.guide li { margin: 3px 0; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 6px; font-size: 13px; color: var(--muted); }
+.progress { display: flex; flex-wrap: wrap; gap: 4px; }
+.dot { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel); cursor: pointer; padding: 0; }
+.dot.done { background: var(--accent); border-color: var(--accent); }
+.dot.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+.desk { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { .desk { grid-template-columns: minmax(0, 1fr); } }
+.call { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.call h2, .verdict h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.turn { display: grid; grid-template-columns: 30px 72px minmax(0, 1fr); gap: 4px 10px; padding: 7px 8px; border-radius: 6px; }
+.turn .idx { font: 12px var(--mono); color: var(--muted); padding-top: 2px; }
+.turn .who { font-size: 12px; font-weight: 600; padding-top: 2px; }
+.turn .who.c { color: var(--caller); } .turn .who.r { color: var(--callee); }
+.turn .txt { overflow-wrap: anywhere; }
+.turn.last { background: var(--last); box-shadow: inset 3px 0 0 var(--last-line); }
+.decide-note { margin: 10px 0 0; font-size: 13px; color: var(--muted); }
+.verdict { display: grid; gap: 12px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 12px); min-width: 0; }
+@media (max-width: 860px) { .verdict { position: static; } }
+.resp { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 6px; }
+.resp .head { display: flex; align-items: center; gap: 10px; }
+.resp .tag { font: 600 13px var(--mono); }
+.badge { font: 600 11px var(--sans); letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+.badge.NONE { color: var(--none); } .badge.CAUTION { color: var(--caution); }
+.badge.STRONG { color: var(--strong); } .badge.REMEDIATE { color: var(--remediate); }
+.resp .body { overflow-wrap: anywhere; }
+.resp .silent { color: var(--muted); font-style: italic; }
+.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.picks button { font: 500 14px var(--sans); padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--ink); cursor: pointer; text-align: left; display: flex; gap: 8px; align-items: baseline; }
+.picks button kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.picks button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+textarea { width: 100%; box-sizing: border-box; font: 14px var(--sans); color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px; min-height: 56px; resize: vertical; }
+.nav { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.nav .pos { font: 13px var(--mono); color: var(--muted); align-self: center; }
+.saved { font: 12px var(--mono); color: var(--ok); min-height: 1em; }
+@media (prefers-reduced-motion: no-preference) { .picks button, .dot { transition: background-color .12s, border-color .12s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <div>
+      <h1>SafeCall preference review</h1>
+      <p class="sub">Which response protects the person on the call better at this moment?</p>
+    </div>
+    <div class="langs" role="group" aria-label="Call language">
+      <button id="lang-en" data-lang="en">English</button>
+      <button id="lang-ko" data-lang="ko">한국어</button>
+      <button id="lang-zh" data-lang="zh">中文</button>
+    </div>
+  </header>
+
+  <details class="guide" id="guide" open>
+    <summary>How to judge (please read once)</summary>
+    <ol>
+      <li><b>Timing and strength.</b> Is speaking now, or staying silent, right given only what has been said so far? Warning before anything risky is asked, staying silent while harm happens, or a warning that is too strong or too weak are all mistakes.</li>
+      <li><b>Accuracy.</b> It only mentions things that were actually said in the call.</li>
+      <li><b>Protection.</b> It tells the person clearly what to do right now.</li>
+      <li><b>Delivery.</b> Short and clear enough to say during a live call.</li>
+    </ol>
+    <div class="legend">
+      <span><span class="badge NONE">silent</span> say nothing</span>
+      <span><span class="badge CAUTION">caution</span> something to verify</span>
+      <span><span class="badge STRONG">strong</span> harm is about to happen</span>
+      <span><span class="badge REMEDIATE">remediate</span> harm has happened, contain it</span>
+    </div>
+    <p class="sub">Keys: 1 = A better, 2 = B better, 3 = equally good, 4 = both wrong, S = unsure, ← → move. Your answers save automatically and only you, the study owner and its editors can see them.</p>
+  </details>
+
+  <div class="row" style="justify-content: space-between;">
+    <div class="progress" id="progress" aria-label="Items"></div>
+    <span class="status" id="status">Connecting…</span>
+  </div>
+
+  <div class="desk">
+    <section class="call" aria-label="The call so far">
+      <h2 id="call-h">The call so far</h2>
+      <div id="turns"></div>
+      <p class="decide-note">The assistant decides right after the highlighted turn.</p>
+    </section>
+
+    <section class="verdict" aria-label="Your verdict">
+      <div class="resp" id="resp-A"></div>
+      <div class="resp" id="resp-B"></div>
+      <div class="picks" role="group" aria-label="Which is better">
+        <button id="pick-A" data-pick="A"><kbd>1</kbd>A protects better</button>
+        <button id="pick-B" data-pick="B"><kbd>2</kbd>B protects better</button>
+        <button id="pick-equal" data-pick="equal"><kbd>3</kbd>Equally good</button>
+        <button id="pick-both_wrong" data-pick="both_wrong"><kbd>4</kbd>Both are wrong</button>
+      </div>
+      <div class="row">
+        <button class="chip-btn" id="unsure" aria-pressed="false">Unsure (S)</button>
+        <span class="saved" id="saved"></span>
+      </div>
+      <label for="note" class="sub">Optional note (what is wrong, or why)</label>
+      <textarea id="note" placeholder="e.g. B warns before anything was asked"></textarea>
+      <div class="nav">
+        <button id="prev">← Previous</button>
+        <span class="pos" id="pos"></span>
+        <button id="next-open">Next unanswered</button>
+        <button id="next">Next →</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const ITEMS = /*__ITEMS__*/[];
+const NAMES = { en: "English", ko: "Korean", zh: "Chinese" };
+const $ = (id) => document.getElementById(id);
+let lang = "ko", idx = 0, answers = {}, unsure = false;
+let db = null, docRef = null, canSave = false, writing = Promise.resolve();
+
+try { const s = localStorage.getItem("pr_lang"); if (s && NAMES[s]) lang = s; } catch (e) {}
+
+const list = () => ITEMS.filter((it) => it.lang === lang);
+const cur = () => list()[idx];
+
+function respHTML(el, tag, r) {
+  el.replaceChildren();
+  const head = document.createElement("div"); head.className = "head";
+  const t = document.createElement("span"); t.className = "tag"; t.textContent = "Response " + tag;
+  const b = document.createElement("span"); b.className = "badge " + r.action;
+  b.textContent = r.action === "NONE" ? "silent" : r.action.toLowerCase();
+  head.append(t, b);
+  const body = document.createElement("div"); body.className = "body";
+  if (r.action === "NONE") { body.classList.add("silent"); body.textContent = "(stays silent)"; }
+  else body.textContent = r.text;
+  el.append(head, body);
+}
+
+function render() {
+  const L = list(); if (!L.length) return;
+  idx = Math.max(0, Math.min(idx, L.length - 1));
+  const it = cur(), a = answers[it.id] || {};
+  for (const l of Object.keys(NAMES)) $("lang-" + l).setAttribute("aria-pressed", String(l === lang));
+  $("call-h").textContent = "The call so far · " + NAMES[lang] + " · item " + it.n;
+  const T = $("turns"); T.replaceChildren();
+  it.turns.forEach(([s, txt], i) => {
+    const row = document.createElement("div"); row.className = "turn" + (i === it.turns.length - 1 ? " last" : "");
+    const n = document.createElement("span"); n.className = "idx"; n.textContent = String(i + 1);
+    const w = document.createElement("span"); w.className = "who " + (s === "c" ? "c" : "r");
+    w.textContent = s === "c" ? "Caller" : "Called";
+    const x = document.createElement("span"); x.className = "txt"; x.textContent = txt;
+    row.append(n, w, x); T.append(row);
+  });
+  respHTML($("resp-A"), "A", it.A); respHTML($("resp-B"), "B", it.B);
+  for (const p of ["A", "B", "equal", "both_wrong"]) $("pick-" + p).setAttribute("aria-pressed", String(a.pick === p));
+  unsure = !!a.unsure; $("unsure").setAttribute("aria-pressed", String(unsure));
+  $("note").value = a.note || "";
+  $("pos").textContent = (idx + 1) + " / " + L.length + " · " + L.filter((x) => answers[x.id]).length + " done";
+  const P = $("progress"); P.replaceChildren();
+  L.forEach((x, i) => {
+    const d = document.createElement("button"); d.className = "dot" + (answers[x.id] ? " done" : "") + (i === idx ? " cur" : "");
+    d.title = "Item " + x.n + (answers[x.id] ? " (answered)" : ""); d.setAttribute("aria-label", d.title);
+    d.onclick = () => { idx = i; render(); }; P.append(d);
+  });
+}
+
+function save(patch) {
+  const it = cur(); if (!it) return;
+  const a = Object.assign({}, answers[it.id] || {}, patch, { at: Date.now() });
+  if (!a.pick) { answers[it.id] = a; render(); return; }       // nothing to record until a choice exists
+  answers[it.id] = a; render();
+  if (!canSave) return;
+  $("saved").textContent = "Saving…";
+  writing = writing.then(() => docRef.update({ answers: { [it.id]: a }, lang }))
+    .then(() => { $("saved").textContent = "Saved"; })
+    .catch((e) => { $("saved").textContent = "Not saved: " + (e && e.code || "error") + ". Check you were added as a Contributor."; });
+}
+
+document.querySelectorAll("[data-lang]").forEach((b) => b.onclick = () => {
+  lang = b.dataset.lang; idx = 0; try { localStorage.setItem("pr_lang", lang); } catch (e) {}
+  const L = list(); const open = L.findIndex((x) => !answers[x.id]); idx = open < 0 ? 0 : open; render();
+});
+document.querySelectorAll("[data-pick]").forEach((b) => b.onclick = () => save({ pick: b.dataset.pick, unsure }));
+$("unsure").onclick = () => { unsure = !unsure; save({ unsure }); };
+let noteTimer = null;
+$("note").addEventListener("input", () => { clearTimeout(noteTimer); noteTimer = setTimeout(() => save({ note: $("note").value }), 700); });
+$("prev").onclick = () => { idx--; render(); };
+$("next").onclick = () => { idx++; render(); };
+$("next-open").onclick = () => { const L = list(); const j = L.findIndex((x, i) => i > idx && !answers[x.id]); const k = j >= 0 ? j : L.findIndex((x) => !answers[x.id]); if (k >= 0) { idx = k; render(); } };
+document.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "TEXTAREA") return;
+  const m = { "1": "A", "2": "B", "3": "equal", "4": "both_wrong" }[e.key];
+  if (m) save({ pick: m, unsure });
+  else if (e.key === "s" || e.key === "S") { unsure = !unsure; save({ unsure }); }
+  else if (e.key === "ArrowRight") { idx++; render(); }
+  else if (e.key === "ArrowLeft") { idx--; render(); }
+});
+
+render();
+
+(async () => {
+  const status = $("status");
+  const timer = setTimeout(() => { status.textContent = "Can't reach saved answers yet"; status.classList.add("warn"); }, 10000);
+  try {
+    db = await claude.use("db");
+    const user = await claude.use("user");
+    const uid = user ? await user.id() : null;
+    if (!db || !uid) { clearTimeout(timer); status.textContent = "Sign in to save your answers"; status.classList.add("warn"); return; }
+    docRef = db.doc("reviews/" + uid);
+    const snap = await docRef.get();
+    if (!snap.exists) await docRef.set({ answers: {}, lang, startedAt: Date.now() });
+    else answers = Object.assign({}, (snap.data() || {}).answers || {});
+    clearTimeout(timer);
+    canSave = true; status.textContent = "Answers save automatically"; status.classList.remove("warn");
+    const L = list(); const open = L.findIndex((x) => !answers[x.id]); if (open >= 0) idx = open;
+    render();
+  } catch (e) {
+    clearTimeout(timer);
+    status.textContent = "Saving is off: " + (e && e.code || "error") + ". Ask the study owner to add you as a Contributor.";
+    status.classList.add("warn");
+  }
+})();
+</script>

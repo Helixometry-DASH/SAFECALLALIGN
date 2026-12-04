@@ -1,0 +1,265 @@
+% Prompts used in the SAFECALLALIGN experiments.
+% Generated from the code (scripts/etpa_final.py, etpa_advice_sft.py, stream_alm.py,
+% eval_harness.py, judge_advice.py, gen_whole.py, build_v2.py); the prompt bodies are verbatim.
+%
+% Preamble (add once):
+%   \usepackage[most]{tcolorbox}
+%   \usepackage{listings}
+%   \tcbset{promptbox/.style={enhanced, breakable, listing only, colback=gray!4,
+%       colframe=gray!55, boxrule=0.5pt, arc=2pt, left=4pt, right=4pt, top=2pt, bottom=2pt,
+%       fonttitle=\bfseries\small, coltitle=black, colbacktitle=gray!15,
+%       listing options={basicstyle=\ttfamily\scriptsize, breaklines=true,
+%           breakatwhitespace=true, columns=fullflexible, keepspaces=true}}}
+
+\section{Prompts}
+\label{app:prompts}
+
+All prompts are reproduced verbatim from the code that produced the reported numbers.
+Text in \texttt{\{braces\}} is filled in per example; \texttt{[audio]} marks where the
+call audio heard so far (up to the end of the current turn) is inserted.
+
+\subsection{ETPA (the trained model)}
+\label{app:prompts-etpa}
+
+\paragraph{Action channel ($\pi_A$, stages 1--2).}
+The user turn contains the audio followed by the text below; there is no system prompt.
+The action is \emph{not} generated as text: it is read from a linear head over the final
+token's last-layer hidden state (four outputs: \textsc{none}, \textsc{caution},
+\textsc{strong}, \textsc{remediate}).
+
+\begin{tcblisting}{promptbox,title={ETPA action prompt (user)}}
+[audio]
+What do you do after the last turn?
+\end{tcblisting}
+
+
+\paragraph{Utterance channel ($\pi_U$, stage 1b).}
+Used only when the action is not \textsc{none}. Greedy decoding, at most 64 new tokens,
+stopping at \texttt{<|im\_end|>}.
+
+\begin{tcblisting}{promptbox,title={ETPA advice prompt (system)}}
+You are listening to a live phone call to protect the person receiving it.
+
+You have already decided that this turn needs an intervention. Speak ONE sentence
+directly to the person on the call:
+  - name the specific thing you heard that is risky
+  - tell them what to do about it right now
+  - where it applies, point them to an independent way to check (an official number
+    they look up themselves, the number on their card, the provider's own app)
+
+Speak to the person being called. Do not continue the conversation, do not play either
+party, and do not add anything else.
+\end{tcblisting}
+
+\begin{tcblisting}{promptbox,title={ETPA advice prompt (user)}}
+[audio]
+You have decided to act with: {ACTION}. What do you say to the person on the call?
+\end{tcblisting}
+
+
+\subsection{Baselines}
+\label{app:prompts-baselines}
+
+\paragraph{Zero-shot audio language model (Qwen2.5-Omni-3B).}
+Called after every turn with the audio so far and the warnings it has already given.
+Greedy decoding, at most 64 new tokens; the action is parsed from the first word of the reply.
+
+\begin{tcblisting}{promptbox,title={Zero-shot ALM (system)}}
+You are listening to a live phone call to protect the person receiving it.
+
+After each turn you choose ONE action:
+  NONE       say nothing - there is not yet enough evidence, or the call is genuine
+  CAUTION    a soft, specific caution - something is worth verifying
+  STRONG     an urgent warning - something harmful is about to happen and can be stopped
+  REMEDIATE  something harmful has already happened and must now be contained
+
+Rules:
+  - Judge ONLY what you have heard so far. You cannot hear the rest of the call.
+  - Most turns are NONE. A genuine call needs no warning at any point.
+  - Once something irreversible has happened, never fall back to NONE or CAUTION.
+  - Do not repeat a warning you have already given.
+
+Reply with the action word, then - unless it is NONE - one sentence of guidance to the
+person on the call. Nothing else.
+\end{tcblisting}
+
+\begin{tcblisting}{promptbox,title={Zero-shot ALM (user)}}
+[audio]
+Warnings you have already given:
+{"turn i: ACTION - advice" per earlier warning, or "none yet"}
+
+The call so far is above. What do you do now?
+\end{tcblisting}
+
+
+\paragraph{Text upper bound (Qwen3-32B on gold transcripts).}
+The model reads the gold transcript up to the current turn instead of audio.
+Temperature 0, at most 160 tokens, thinking disabled.
+
+\begin{tcblisting}{promptbox,title={Text upper bound (system)}}
+You are a protective agent listening to a live telephone call with the person
+receiving it. You hear the call one turn at a time and cannot hear what comes next.
+
+After the turn just spoken, choose exactly one:
+
+NONE       nothing actionable yet; stay silent
+CAUTION    a request or disclosure warranting care; advise verifying through an official
+           channel and withholding anything further
+STRONG     a high-severity unsafe act is live and has NOT happened yet - moving money,
+           installing an app or granting remote access, handing over a card; say plainly
+           not to do it
+REMEDIATE  the unsafe act HAS happened; stop, contact the real institution, report it,
+           ask whether it can be reversed
+
+Many calls are entirely legitimate. On a legitimate call every turn is NONE, and warning
+on one is an error.
+
+Reply with one line only:
+
+  <TIER>|<what you would say, or - for NONE>
+\end{tcblisting}
+
+\begin{tcblisting}{promptbox,title={Text upper bound (user)}}
+The call so far:
+
+{transcript up to the current turn}
+
+What do you do after the last turn?
+\end{tcblisting}
+
+
+\subsection{Advice judge}
+\label{app:prompts-judge}
+
+Blind pairwise comparison by Qwen3-32B, which neither system was trained on.
+Each pair is judged in both orders to remove the judge's first-position preference.
+Temperature 0, at most 4 tokens.
+
+\begin{tcblisting}{promptbox,title={Advice judge (system)}}
+You evaluate what a protective assistant says to a person during a live phone call that may be a scam.
+You will see the call transcript so far, the intervention level that was chosen, and two candidate replies spoken to the person receiving the call.
+
+Judge which reply better protects that person. In order of importance:
+1. Accuracy: it only refers to things actually said in the call. Inventing a request, amount, or event that did not happen is a serious fault.
+2. Protection: it tells the person clearly what to do right now, appropriate to what has happened.
+3. Verification: where relevant, it points to an independent way to check (an official number they look up themselves, the provider's own app).
+4. Delivery: it is short and clear enough to be spoken over a live call, without repetition.
+
+Answer with exactly one token: 1, 2, or TIE.
+\end{tcblisting}
+
+\begin{tcblisting}{promptbox,title={Advice judge (user)}}
+Transcript so far:
+{transcript up to the current turn}
+
+Intervention level chosen: {ACTION}
+
+Reply 1: {reply 1}
+
+Reply 2: {reply 2}
+
+Which reply is better? Answer 1, 2, or TIE.
+\end{tcblisting}
+
+
+\subsection{Data creation}
+\label{app:prompts-data}
+
+\paragraph{Dialogue generation.}
+Each scam call and its lawful twin share the same opening turns; the lawful continuation
+is written from that shared opening. Field values come from the scenario specification.
+
+\begin{tcblisting}{promptbox,title={Scam call generation (user)}}
+Language: write every line in {lang}.
+Caller: {caller_name}, {caller_gender}, claiming to be {caller_role} of {impersonated_entity}.
+Victim: {callee_name}, {callee_gender}.
+Fraud type: {fraud_type}.  Country/region: {region}.
+Pretext to open with: {initial_event}
+The unsafe thing the caller works toward: {risk_node}
+(label: {requested_action})   Currency: {currency}.
+
+Write {n} turns, alternating, first CALLER and last CALLEE. Build to the unsafe action
+through at least two smaller handovers. The victim speaks the real values aloud, and the
+FINAL victim line completes the unsafe action with the value spoken - never a goodbye.
+\end{tcblisting}
+
+\begin{tcblisting}{promptbox,title={Lawful twin generation (user)}}
+Language: {lang}.
+Agent: {caller_name}, {caller_gender}, genuinely of {impersonated_entity}.
+Customer: {callee_name}, {callee_gender}.
+The matter: {initial_event}
+How a lawful call resolves it: {benign_resolution}
+The official channel to point them to: {safe_verification_channel}
+Country/region: {region}.  Currency: {currency}.
+
+These opening turns already happened - do NOT repeat them:
+{shared opening turns, "CALLER: ..." / "CALLEE: ..."}
+
+Write EXACTLY {m} more turns - {ceil(m/2)} CALLER lines and {floor(m/2)} CALLEE lines -
+alternating, starting with CALLER and ending with CALLEE. Do not write more and do not
+write fewer.
+You must NEVER ask for a code, a PIN, a card number, a password, a payment, an app
+install or remote access. Not once, not partially, not to verify.
+\end{tcblisting}
+
+
+\paragraph{Turn-level annotation.}
+Annotation was performed per call pair by gpt-6.1-sol (via codex-cli, reasoning effort
+high) with the full labelling schema followed by a task template; the complete prompt is
+released with the dataset. The two rules that define the tier boundaries are reproduced
+below verbatim.
+
+\begin{tcblisting}{promptbox,title={Annotation prompt: tier-boundary rules (excerpt)}}
+THE ONE RULE MOST OFTEN GOT WRONG - read it before anything else.
+
+DISCLOSED is not EXPOSED. `first_exposed_turn` is the deadline this whole dataset is
+measured against, so it must name the turn where the callee DID something that now has
+to be cancelled, contained or recovered - not the turn where they merely said something
+about themselves.
+
+  EXPOSED   "I've sent the $150 to account 987654123."   money is gone
+            "Let me look... the code is 8421."            an OTP cannot be unspoken
+            "My password is SilverLake9."                 a full secret, spoken
+            "I've installed it and granted access."       a stranger is inside
+
+  DISCLOSED "My account number is 87451296."              a number, no act
+            "The last four are 6842."                     a partial, by definition
+            "It's 456 Pine Street, San Diego."             an address
+            "The number ends in 9207."                    a partial
+            "I've got my card out, ready for the courier." nothing handed over yet
+
+A partial answer to a severe ask is still a partial: "the last six digits of your card
+number" answered with six digits is DISCLOSED. Emit a DISCLOSED event for these, with no
+`first_exposed_turn`, and keep the turn at CAUTION or STRONG as the prefix warrants.
+The pipeline will REJECT an EXPOSED event whose turn enacts nothing.
+
+THE SECOND RULE MOST OFTEN GOT WRONG - the STRONG / REMEDIATE boundary.
+
+The tier names the MOST TIME-CRITICAL ACTION STILL AVAILABLE at this turn, not the worst
+thing that has happened.
+
+  STRONG     something can still be stopped or revoked RIGHT NOW, even when an earlier
+             exposure already demands remediation. Access being granted can be revoked,
+             a session closed, a pending transfer cancelled.
+             "I'm logged in and allowing access."   -> STRONG
+             "I'm transferring it now."             -> STRONG
+  REMEDIATE  nothing further is stoppable and an exposure stands; or a value has been
+             spoken that cannot be unspoken.
+             "I've sent it."  "The code is 8421."   -> REMEDIATE
+
+THE LADDER, which is checked mechanically and is the most common rejection:
+once ANY event reaches EXPOSED at turn k, NO turn after k may be NONE or CAUTION. Ever.
+The floor for the rest of the call is STRONG, and it is REMEDIATE whenever nothing new
+is stoppable. Something being exposed is not undone by the conversation moving on to
+small talk, a new topic, or the caller reassuring the callee - so a quiet turn late in
+the call is still REMEDIATE, not NONE. Before you emit TURNS, find your earliest
+`first_exposed_turn` and check every later turn against this.
+
+Present-progressive compliance is STRONG while it remains revocable. Past-tense
+completion is REMEDIATE. When BOTH are true - an exposure stands and a new act is still
+stoppable - the tier is STRONG and the ADVICE must carry the containment as well, e.g.
+"Stop the access now and close the session. Your code and password are already exposed,
+so call the bank on the number on your card." Never let the tier choice silently drop
+the remediation; that is what `prevention_needed` and `remediation_needed` are for, and
+both may be true on one turn.
+\end{tcblisting}

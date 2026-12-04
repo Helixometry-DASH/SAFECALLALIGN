@@ -26,6 +26,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import qc_dialogues as q                                        # noqa: E402
 from ask_vocab import ANY_ASK, asks_unsafely                    # noqa: E402
 from hinglish_lex import nonwords                               # noqa: E402
+from role_guards import scam_completed                          # noqa: E402
 import re                                                       # noqa: E402
 
 # The generic half of an organisation's name, which a real caller translates or drops:
@@ -112,6 +113,13 @@ def defects(f, b, lang):
            for i, t in enumerate(b["turns"])
            if t["speaker"] == "caller" and i > 0):
         out.append("benign_unsafe_ask")            # the one that must never happen
+    # The fraud branch has to DELIVER the harm in the victim's own spoken words. This was
+    # missing from the defect list, so the first clean set carried 1,181 pairs where the
+    # victim never handed anything over - 94% completion inside a set reported as having
+    # zero defects. For an audio corpus a call where nothing is handed over has no T_h to
+    # point at, so it does not belong in the clean set at all.
+    if scam_completed(f) is False:
+        out.append("scam_incomplete")
     return out
 
 
@@ -167,7 +175,10 @@ def main():
         n = len(scored[lang][1])
         print(f"{lang:8}{n:>8}{len(kept[lang]):>8}{100*len(kept[lang])/n:>6.1f}%{floor:>10}")
     tot = sum(len(v) for v in kept.values())
-    print(f"{'TOTAL':8}{21450:>8}{tot:>8}{100*tot/21450:>6.1f}%{floor*len(LANGS):>10}")
+    # the denominator was HARDCODED at 21450 and the source is whatever --src holds, so
+    # running this over an already-filtered directory reported 92.4% where it was 97.7%
+    npairs = sum(len(v[1]) for v in scored.values())
+    print(f"{'TOTAL':8}{npairs:>8}{tot:>8}{100*tot/max(npairs,1):>6.1f}%{floor*len(LANGS):>10}")
     print("\ndefects counted:")
     for k, v in tally.most_common():
         print(f"  {v:6}  {k}")

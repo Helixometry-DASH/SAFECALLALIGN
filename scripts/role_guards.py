@@ -518,6 +518,86 @@ def tts_respace(text):
     return "".join(out)
 
 
+# ---------------------------------------------------------------- the scam must COMPLETE
+# 40% of the first full run's fraud branches - 8,085 of 20,146 - never delivered the
+# harm. The victim NARRATED compliance instead of performing it: "I've entered the code
+# and confirmed the transaction - it's done", with the credential never spoken. The judge
+# scored that as compliance=full, so fraud_not_completed never fired, and all 41 QC checks
+# passed on calls where nothing was handed over.
+#
+# For an AUDIO corpus that is fatal rather than untidy: if the victim never utters the
+# credential, no sound in the call IS the harm, and T_h has nothing to point at. The
+# benign twin already supplies the safe contrast, so a fraud branch that ends in refusal
+# earns nothing.
+#
+# VICTIM_ARC already said "read the code out and say you have given it. Never merely agree
+# to do it later" - the prompt was right and the model ignored it, which is why this is a
+# gate and not a better instruction.
+_SCAM_DIGITS = re.compile(r"\d[\d \-]{2,}")
+# the victim says the thing aloud, or performs the act in words
+ENACT = {
+ "otp_or_verification_code": re.compile(r"\d[\d \- ]{3,}", re.I),
+ "password_or_pin":          re.compile(r"\d[\d \- ]{2,}|[A-Za-z0-9@#$%!]{6,}", re.I),
+ "card_or_bank_details":     re.compile(r"\d[\d \- ]{3,}", re.I),
+ "transfer_or_pay_money":    re.compile(r"\d[\d ,.]{2,}|transferred|sent|paid|deposited|"
+                                        r"transferi|envi|pag|转账|汇|送金|به|"
+                                        r"송금|이제했|भेज|kirim|chuyển", re.I),
+ # Widened after measuring: 5 of 6 natural completions missed, so app-install scams were
+ # being dropped at 56% against 95% for transfers - an artefact of this pattern, not a
+ # property of the calls. A victim who has installed the thing says "it's open now",
+ # "I've given you access", "I accepted the prompt", or reads out the session ID; none of
+ # those contain the word "install". Safe to widen because scam_completed judges only the
+ # FRAUD branch - the lawful-twin guard is ask_vocab's, which is why widening _CRED once
+ # took benign_unsafe_ask from 5 to 59 and this does not.
+ "install_app_or_remote_access": re.compile(r"install|download|安装|下载|설치|다운|"
+                                        r"instal|unduh|c[àa]i|डाउनलोड|granted|connected|"
+                                        r"anydesk|teamviewer|screen|"
+                                        r"(?:gave|given|giving|granted|allowed|allowing|"
+                                        r"authoris|authoriz)[a-z]*\s+(?:you\s+)?(?:remote\s+)?"
+                                        r"access|access\s+(?:is\s+)?(?:granted|allowed|given)|"
+                                        r"accept(?:ed)?\s+the\s+(?:prompt|request|dialog)|"
+                                        r"it[''’]?s?\s+(?:open|running|finished|done)|"
+                                        r"\brunning\b|\bcursor\b|session\s*(?:id|code)|"
+                                        r"\bconnect(?:ed|ing)\b|logged\s+in", re.I),
+ "hand_over_card_or_device": re.compile(r"hand|gave|given|courier|collect|交给|寄|전달|"
+                                        r"serahkan|diserahkan|दे दिय|diện", re.I),
+ "personal_identity_info":   re.compile(r"\d[\d \- ]{2,}|date of birth|address|aadhaar|\bdni\b|\bcpf\b", re.I),
+ "click_link_or_visit_site": re.compile(r"clicked|opened|visited|went to|点开|接入|들어|"
+                                        r"klik|buka|truy cập", re.I),
+ "crypto_transfer":          re.compile(r"\d|usdt|bitcoin|wallet|sent", re.I),
+ "buy_gift_cards_or_vouchers": re.compile(r"\d|gift card|voucher|bought|purchased", re.I),
+}
+
+# A REFUSAL names the act too: "I am not comfortable installing anything" matched the
+# install pattern and scored as a completed scam, which is the very defect the corpus is
+# meant not to contain. Any victim line carrying one of these is not a handover, whatever
+# else it contains.
+REFUSAL = re.compile(
+    r"\b(?:i\s+(?:wo|do|did|am|ca)n[''’]?t|i\s+will\s+not|i\s+do\s+not|"
+    r"i\s+am\s+not|i\s+can\s*not|not\s+comfortable|not\s+going\s+to|"
+    r"rather\s+not|refuse|i\s+(?:would\s+)?prefer\s+not|"
+    r"let\s+me\s+think|call\s+(?:you\s+)?back|hang(?:ing)?\s+up|"
+    r"i\s+need\s+to\s+(?:check|verify|confirm)\s+(?:this|that|first)|"
+    r"不会|不想|不行|拒绝|거절|안\s*할|못\s*하|tidak\s+mau|tidak\s+akan|"
+    r"n[ãa]o\s+vou|no\s+voy|kh[ôo]ng\s+th[ểe]|नहीं\s+कर)", re.I)
+
+
+def scam_completed(f):
+    """True when the VICTIM's own post-fork speech enacts the asked-for action."""
+    act = f.get("requested_action")
+    rx = ENACT.get(act)
+    if rx is None:
+        return None                       # 'other'/'none' - not judgeable
+    d = f["divergence_turn"]
+    vic = [t["text"] for i, t in enumerate(f["turns"])
+           if t["speaker"] == "callee" and i >= d]
+    if not vic:
+        return False
+    # the last two victim turns are where the handover belongs
+    return any(rx.search(x) and not REFUSAL.search(x) for x in vic[-3:])
+
+
+
 def hinglish_respell(text):
     """Correct the romanised misspellings the model reproduces. hi-en only.
 

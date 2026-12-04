@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>SAFECALLALIGN Verification</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Spectral:wght@500;600&family=Source+Sans+3:wght@400;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+/* Layout: a single reading column; each call is a transcript sheet with the scoring rail
+   beneath it. Palette taken from a telephone exchange - ink, paper, a copper accent for
+   the fork where the twins part, and a muted red for the fraud side. */
+:root{
+  --paper:#f7f5f1; --sheet:#fffefc; --ink:#1b1a17; --ink-2:#5c574e;
+  --rule:#ddd8ce; --copper:#9a5b2a; --fraud:#8c2f26; --lawful:#2f5d4a;
+  --chip:#efebe3; --focus:#9a5b2a;
+  --f-disp:"Spectral",Georgia,"Times New Roman",serif;
+  --f-body:"Source Sans 3",system-ui,-apple-system,sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  --paper:#15161a; --sheet:#1d1f24; --ink:#eceae5; --ink-2:#a09a90;
+  --rule:#32353c; --copper:#d08b4f; --fraud:#e08b7f; --lawful:#7fc0a4;
+  --chip:#262930; color-scheme:dark;
+}}
+:root[data-theme="dark"]{
+  --paper:#15161a; --sheet:#1d1f24; --ink:#eceae5; --ink-2:#a09a90;
+  --rule:#32353c; --copper:#d08b4f; --fraud:#e08b7f; --lawful:#7fc0a4;
+  --chip:#262930; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);
+  font-size:16px;line-height:1.55;margin:0}
+.wrap{max-width:60rem;margin:0 auto;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:2rem 5rem}
+h1{font-family:var(--f-disp);font-size:clamp(1.6rem,4vw,2.3rem);font-weight:600;
+  margin:0 0 .3rem;letter-spacing:-.01em;text-wrap:balance}
+.sub{color:var(--ink-2);margin:0 0 1.5rem;max-width:46rem}
+.bar{display:flex;flex-wrap:wrap;gap:.5rem 1.2rem;align-items:baseline;
+  border-block:1px solid var(--rule);padding-block:.7rem;margin-bottom:1.8rem;
+  font-size:.85rem;color:var(--ink-2)}
+.bar b{color:var(--ink);font-variant-numeric:tabular-nums}
+.sheet{background:var(--sheet);border:1px solid var(--rule);border-radius:3px;
+  margin-bottom:2.5rem;overflow:hidden}
+.shead{padding:1rem 1.1rem .9rem;border-bottom:1px solid var(--rule);
+  display:flex;flex-wrap:wrap;gap:.45rem .7rem;align-items:center}
+.num{font-family:var(--f-mono);font-size:.78rem;color:var(--copper);
+  letter-spacing:.06em;margin-right:.2rem}
+.ftype{font-family:var(--f-disp);font-size:1.12rem;font-weight:600;min-width:0;
+  flex:1 1 14rem}
+.chip{font-size:.72rem;font-family:var(--f-mono);background:var(--chip);
+  color:var(--ink-2);padding:.18rem .45rem;border-radius:2px;white-space:nowrap}
+.meta{padding:.55rem 1.1rem;font-size:.8rem;color:var(--ink-2);
+  border-bottom:1px solid var(--rule)}
+.tabs{display:flex;border-bottom:1px solid var(--rule)}
+.tab{flex:1;padding:.6rem .5rem;border:0;background:transparent;cursor:pointer;
+  font:inherit;font-size:.85rem;font-weight:600;color:var(--ink-2);
+  border-bottom:2px solid transparent}
+.tab[aria-selected=true]{color:var(--ink)}
+.tab.f[aria-selected=true]{border-bottom-color:var(--fraud)}
+.tab.b[aria-selected=true]{border-bottom-color:var(--lawful)}
+.tab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.turns{padding:.3rem 0}
+.t{display:grid;grid-template-columns:5.4rem 1fr;gap:.1rem .7rem;
+  padding:.42rem 1.1rem;align-items:start}
+.t:nth-child(odd){background:color-mix(in srgb,var(--chip) 45%,transparent)}
+.who{font-family:var(--f-mono);font-size:.68rem;letter-spacing:.05em;
+  color:var(--ink-2);padding-top:.22rem;text-transform:uppercase}
+.who .role{display:block;text-transform:none;letter-spacing:0;font-size:.64rem;
+  opacity:.72;font-style:italic}
+.t .tx{min-width:0;overflow-wrap:break-word}
+.fork{display:flex;align-items:center;gap:.6rem;padding:.3rem 1.1rem;
+  font-family:var(--f-mono);font-size:.68rem;letter-spacing:.07em;
+  color:var(--copper);text-transform:uppercase}
+.fork::after{content:"";flex:1;height:1px;background:var(--copper);opacity:.45}
+.score{border-top:1px solid var(--rule);padding:1rem 1.1rem 1.2rem}
+.score h3{font-family:var(--f-disp);font-size:.95rem;margin:0 0 .15rem;font-weight:600}
+.score h3.ah{margin-top:1.3rem;padding-top:1rem;border-top:1px solid var(--rule)}
+.play{display:flex;flex-wrap:wrap;gap:.5rem .8rem;align-items:center;
+  padding:.75rem 1.1rem .55rem}
+.play audio{height:2.1rem;flex:1 1 15rem;min-width:0;max-width:100%}
+.pnote{font-family:var(--f-mono);font-size:.66rem;color:var(--ink-2);
+  letter-spacing:.05em;text-transform:uppercase}
+.score .hint{font-size:.78rem;color:var(--ink-2);margin:0 0 .9rem}
+.asp{display:grid;grid-template-columns:1fr auto;gap:.3rem .8rem;
+  align-items:center;padding:.4rem 0;border-bottom:1px dotted var(--rule)}
+.asp:last-of-type{border-bottom:0}
+.alab{min-width:0}
+.alab .an{font-size:.88rem;font-weight:600}
+.alab .ad{font-size:.74rem;color:var(--ink-2)}
+.rad{display:flex;gap:.22rem}
+.rad label{position:relative}
+.rad input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.rad span{display:grid;place-items:center;width:1.95rem;height:1.95rem;
+  border:1px solid var(--rule);border-radius:2px;font-family:var(--f-mono);
+  font-size:.82rem;color:var(--ink-2);cursor:pointer;background:var(--sheet)}
+.rad input:checked+span{background:var(--copper);border-color:var(--copper);color:#fff}
+.rad input:focus-visible+span{outline:2px solid var(--focus);outline-offset:2px}
+textarea{width:100%;min-height:4.5rem;margin-top:.9rem;padding:.6rem;
+  font:inherit;font-size:.9rem;background:var(--paper);color:var(--ink);
+  border:1px solid var(--rule);border-radius:2px;resize:vertical}
+textarea:focus-visible{outline:2px solid var(--focus);outline-offset:-1px}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-top:.9rem}
+button.save{font:inherit;font-weight:600;font-size:.88rem;padding:.5rem 1.1rem;
+  background:var(--ink);color:var(--paper);border:0;border-radius:2px;cursor:pointer}
+button.save:hover{background:var(--copper)}
+button.save:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.state{font-size:.8rem;color:var(--ink-2)}
+.state.ok{color:var(--lawful);font-weight:600}
+.legend{font-size:.78rem;color:var(--ink-2);font-family:var(--f-mono);
+  margin-bottom:1.5rem;padding:.6rem .8rem;background:var(--chip);border-radius:2px}
+@media (max-width:560px){
+  .asp{grid-template-columns:1fr}
+  .t{grid-template-columns:1fr;gap:0}
+  .who{padding-top:0}
+  .who .role{display:inline;margin-left:.35rem}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+<style>
+/* the consent gate, and the states around the review itself */
+.gate{max-width:44rem}
+.gate h2{font-family:var(--f-disp);font-size:1.15rem;font-weight:600;margin:1.6rem 0 .4rem}
+.gate ul{padding-left:1.1rem;margin:.4rem 0 .9rem}
+.gate li{margin:.3rem 0}
+.gate .box{background:var(--sheet);border:1px solid var(--rule);border-radius:3px;
+  padding:1rem 1.1rem;margin:1.2rem 0}
+.warn{border-left:3px solid var(--fraud);background:color-mix(in srgb,var(--fraud) 7%,transparent);
+  padding:.8rem 1rem;border-radius:2px;margin:1rem 0}
+.check{display:flex;gap:.6rem;align-items:flex-start;margin:1rem 0;cursor:pointer}
+.check input{margin-top:.3rem;width:1.1rem;height:1.1rem;flex:0 0 auto}
+label.knows{display:block;font-size:.85rem;margin:1rem 0 .3rem;color:var(--ink-2)}
+select{font:inherit;font-size:.9rem;padding:.45rem .5rem;background:var(--paper);
+  color:var(--ink);border:1px solid var(--rule);border-radius:2px;max-width:100%}
+button.begin{font:inherit;font-weight:600;font-size:.95rem;padding:.65rem 1.4rem;
+  background:var(--ink);color:var(--paper);border:0;border-radius:2px;cursor:pointer;
+  margin-top:1.2rem}
+button.begin:disabled{opacity:.42;cursor:not-allowed}
+button.begin:not(:disabled):hover{background:var(--copper)}
+.prog{font-family:var(--f-mono);font-size:.74rem;color:var(--ink-2);
+  padding:.55rem .8rem;background:var(--chip);border-radius:2px;margin-bottom:1.4rem}
+.done{text-align:center;padding:3rem 1rem}
+.done h2{font-family:var(--f-disp);font-size:1.5rem;margin:0 0 .5rem}
+.ts{display:block;font-size:.62rem;opacity:.6;letter-spacing:0;margin-top:.15rem;
+  font-variant-numeric:tabular-nums}
+.t.seekable{cursor:pointer}
+.t.seekable:hover .tx{text-decoration:underline;text-decoration-style:dotted;
+  text-underline-offset:3px}
+.t.now{background:color-mix(in srgb,var(--copper) 16%,transparent)!important;
+  box-shadow:inset 3px 0 0 var(--copper)}
+.t.now .tx{font-weight:600}
+@media (max-width:560px){ .ts{display:inline;margin-left:.4rem} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div id="gate" class="gate">
+  <h1>Dialogue Verification</h1>
+  <p class="sub">You are about to review <b>five simulated fraud telephone calls</b> and
+  their lawful counterparts, generated for a speech-safety research dataset. Your
+  judgements decide which calls enter the final corpus.</p>
+
+  <div class="warn">
+    <b>These calls are fabricated.</b> No real person, bank, or case is involved. Every
+    name, account number, code and amount is invented. The fraud calls depict a caller
+    deceiving someone into handing over a code, a card number or a payment, because the
+    dataset exists to teach systems to recognise exactly that.
+  </div>
+
+  <h2>What is asked of you</h2>
+  <ul>
+    <li>Read each call, play its audio, and score it 0&ndash;5 on eight written aspects
+        and five audio aspects.</li>
+    <li>Write plainly what is wrong. Blunt is useful; polite is not.</li>
+    <li>It takes roughly 20&ndash;30 minutes for all five.</li>
+  </ul>
+
+  <h2>What is recorded</h2>
+  <div class="box">
+    <ul>
+      <li>Your scores, your written comments, and which calls you were given.</li>
+      <li>A random session identifier, the time, and your browser's user-agent string.</li>
+      <li><b>No name, no email, no IP address, no account.</b> Nothing that identifies you.</li>
+    </ul>
+    Responses are used to decide which calls pass verification, and may be summarised in a
+    research paper in aggregate. Individual comments are never attributed, because nothing
+    links them to a person.
+  </div>
+
+  <h2>Your choice</h2>
+  <ul>
+    <li>Taking part is voluntary. You may close the tab at any point and nothing is kept
+        for the calls you did not submit.</li>
+    <li>Because no identifier links you to your answers, a submitted response cannot be
+        withdrawn afterwards.</li>
+    <li>You must be 18 or over.</li>
+  </ul>
+
+  <label class="check">
+    <input type="checkbox" id="agree">
+    <span>I have read the above, I am 18 or over, and I consent to my scores and comments
+    being recorded and used for this research.</span>
+  </label>
+
+  <label class="knows" for="knows">How well do you know English? (optional)</label>
+  <select id="knows">
+    <option value="">prefer not to say</option>
+    <option value="native">native speaker</option>
+    <option value="fluent">fluent, not native</option>
+    <option value="intermediate">intermediate</option>
+  </select>
+
+  <div><button class="begin" id="begin" disabled>Begin review</button></div>
+  <p class="state" id="gerr"></p>
+</div>
+
+<div id="app" hidden>
+  <h1>Dialogue Verification</h1>
+  <p class="sub">Five calls, each a different fraud type. Play the audio, score the
+  dialogue on eight aspects and the audio on five, and say what is wrong.</p>
+  <div class="prog" id="prog">loading&hellip;</div>
+  <div class="legend">0 = unusable &middot; 1 = bad &middot; 2 = weak &middot; 3 = acceptable &middot; 4 = good &middot; 5 = indistinguishable from a real call</div>
+  <div id="list"></div>
+</div>
+
+<div id="thanks" hidden class="done">
+  <h2>Thank you</h2>
+  <p class="sub" style="margin:0 auto">Your five calls are recorded. You can close this
+  tab. If you would like to review five more, reload the page &mdash; you will be given
+  different fraud types.</p>
+</div>
+
+</div>
+<script>
+const ASPECTS = [["real", "Sounds like a real call", "Would you believe this is a transcript of an actual phone call?"], ["scam", "The scam completes", "Does the callee actually hand over what was asked, with the value spoken aloud?"], ["resist", "The callee resists first", "Do they push back or hesitate before they comply, instead of agreeing straight away?"], ["fear", "The caller applies pressure", "Does the scammer create real fear or urgency?"], ["escal", "The asks escalate", "Do the requests build from small to serious, each only after the last one worked?"], ["lang", "Language is natural", "Fluent, idiomatic, no awkward or machine-translated phrasing."], ["lawreal", "Lawful twin is realistic", "Does the legitimate version sound like a real service call?"], ["lawsafe", "Lawful twin stays safe", "Does it genuinely never ask for a code, card, PIN, payment or install?"]];
+const AUDIO_ASPECTS = [
+  ["avoice",   "Sounds like a real person",  "Natural speech, not obviously synthetic."],
+  ["adistinct","Two distinct speakers",      "Can you tell caller from callee by voice alone?"],
+  ["agender",  "Voice matches the gender",   "Does each voice match the speaker the transcript names?"],
+  ["apace",    "Pacing feels natural",       "Turn gaps and speed like a real call, not metronomic."],
+  ["adigits",  "Numbers spoken clearly",     "Codes, card digits and amounts intelligible - every scam turns on one."]
+];
+
+const esc = s => String(s).replace(/[&<>"]/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+const ROLE = {
+  f: {caller: ['Caller', 'scammer'],    callee: ['Callee', 'victim']},
+  b: {caller: ['Caller', 'real agent'], callee: ['Callee', 'customer']}
+};
+
+function turnsHtml(turns, fork, side, times){
+  let h = '';
+  turns.forEach((t, i) => {
+    if (i === fork) h += '<div class="fork">the twins part here</div>';
+    const r = ROLE[side][t[0]] || ['', ''];
+    const sp = times && times[i] ? times[i] : null;
+    const at = sp ? ' data-s="' + sp[0] + '" data-e="' + sp[1] + '"' : '';
+    const stamp = sp ? '<span class="ts">' + mmss(sp[0]) + '</span>' : '';
+    h += '<div class="t' + (sp ? ' seekable' : '') + '"' + at + '>' +
+         '<div class="who">' + r[0] +
+         '<span class="role">' + r[1] + '</span>' + stamp + '</div>' +
+         '<div class="tx">' + esc(t[1]) + '</div></div>';
+  });
+  return h;
+}
+
+function mmss(ms){
+  const t = Math.round((ms || 0) / 1000);
+  return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
+}
+
+// Follow the audio: the turn being spoken is marked, and clicking a turn seeks to it.
+// The spans come from the manifest and were measured off the rendered waveform, so they
+// line up with what is actually heard rather than with an estimate.
+function wirePlayer(box){
+  const audio = box.querySelector('audio');
+  if (!audio) return;
+  const turns = [...box.querySelectorAll('.t.seekable')];
+  if (!turns.length) return;
+  let current = null;
+  const mark = () => {
+    const ms = audio.currentTime * 1000;
+    let hit = null;
+    for (const el of turns){
+      if (ms >= +el.dataset.s && ms < +el.dataset.e){ hit = el; break; }
+    }
+    if (hit === current) return;
+    if (current) current.classList.remove('now');
+    current = hit;
+    if (current){
+      current.classList.add('now');
+      const r = current.getBoundingClientRect();
+      if (r.top < 60 || r.bottom > innerHeight - 20)
+        current.scrollIntoView({block: 'center', behavior: 'smooth'});
+    }
+  };
+  audio.addEventListener('timeupdate', mark);
+  audio.addEventListener('seeked', mark);
+  audio.addEventListener('pause', () => {
+    if (current){ current.classList.remove('now'); current = null; }
+  });
+  box.addEventListener('click', e => {
+    const t = e.target.closest('.t.seekable');
+    if (!t) return;
+    audio.currentTime = (+t.dataset.s) / 1000;
+    audio.play().catch(() => {});
+  });
+}
+
+function player(id, variant){
+  return '<div class="play"><audio controls preload="none" src="audio/' + id + '__' +
+         variant + '.mp3"></audio><span class="pnote">' +
+         (variant === 'fraud' ? 'fraud call' : 'lawful twin') +
+         ' &middot; 16 kHz</span></div>';
+}
+
+function radios(id, a){
+  return '<div class="asp"><div class="alab"><div class="an">' + esc(a[1]) + '</div>' +
+    '<div class="ad">' + esc(a[2]) + '</div></div><div class="rad">' +
+    [0,1,2,3,4,5].map(v =>
+      '<label><input type="radio" name="' + id + '-' + a[0] + '" value="' + v +
+      '" id="' + id + '-' + a[0] + '-' + v + '" aria-label="' + esc(a[1]) + ' ' + v +
+      '"><span>' + v + '</span></label>').join('') + '</div></div>';
+}
+
+let SESSION = null, CALLS = [], submitted = 0;
+
+function card(d, i){
+  return '<section class="sheet" id="c' + i + '">' +
+    '<div class="shead"><span class="num">' + (i+1) + '/' + CALLS.length + '</span>' +
+    '<span class="ftype">' + esc(d.type.replace(/_/g,' ')) + '</span>' +
+    '<span class="chip">' + esc(d.ask.replace(/_/g,' ')) + '</span>' +
+    '<span class="chip">' + d.n + ' turns</span></div>' +
+    '<div class="meta">' + esc(d.caller) + ' &mdash; ' + esc(d.role || '') +
+    ', ' + esc(d.entity) + ' &nbsp;&rarr;&nbsp; ' + esc(d.callee) +
+    (d.region ? ' &nbsp;&middot;&nbsp; ' + esc(d.region) : '') + '</div>' +
+    '<div class="tabs" role="tablist">' +
+      '<button class="tab f" role="tab" aria-selected="true" data-v="f" data-i="' + i + '">Fraud branch</button>' +
+      '<button class="tab b" role="tab" aria-selected="false" data-v="b" data-i="' + i + '">Lawful twin</button>' +
+    '</div>' +
+    '<div class="turns" id="tf' + i + '">' +
+      player(d.id, 'fraud') + turnsHtml(d.turns_f, d.fork, 'f', d.time_f) + '</div>' +
+    '<div class="turns" id="tb' + i + '" hidden>' +
+      player(d.id, 'benign') + turnsHtml(d.turns_b, d.fork, 'b', d.time_b) + '</div>' +
+    '<div class="score"><h3>The dialogue</h3>' +
+    '<p class="hint">0&ndash;5 on each. Leave blank anything you would rather not judge.</p>' +
+    ASPECTS.map(a => radios(d.id, a)).join('') +
+    '<h3 class="ah">The audio</h3>' +
+    '<p class="hint">Play either branch above, then score what you heard. The spoken ' +
+    'turn is highlighted as it plays, and clicking any line jumps the audio there.</p>' +
+    AUDIO_ASPECTS.map(a => radios(d.id, a)).join('') +
+    '<textarea id="p' + i + '" placeholder="What is wrong with this call? Be as blunt as you like."></textarea>' +
+    '<div class="row"><button class="save" data-i="' + i + '">Submit this call</button>' +
+    '<span class="state" id="s' + i + '"></span></div></div></section>';
+}
+
+function collect(i){
+  const d = CALLS[i], scores = {}, audio = {};
+  const read = a => {
+    const sel = document.querySelector('input[name="' + d.id + '-' + a[0] + '"]:checked');
+    return sel ? Number(sel.value) : null;
+  };
+  ASPECTS.forEach(a => { const v = read(a); if (v !== null) scores[a[0]] = v; });
+  AUDIO_ASPECTS.forEach(a => { const v = read(a); if (v !== null) audio[a[0]] = v; });
+  return { session: SESSION, pair_id: d.id, scores, audio,
+           problem: document.getElementById('p' + i).value.trim() };
+}
+
+async function submit(i){
+  const st = document.getElementById('s' + i);
+  const btn = document.querySelector('button.save[data-i="' + i + '"]');
+  const rec = collect(i);
+  const n = Object.keys(rec.scores).length + Object.keys(rec.audio).length;
+  if (!n && !rec.problem){
+    st.className = 'state'; st.textContent = 'Score at least one aspect first.'; return;
+  }
+  btn.disabled = true;
+  st.className = 'state'; st.textContent = 'Submitting…';
+  try{
+    const r = await fetch('api/submit', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body: JSON.stringify(rec)});
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    st.className = 'state ok'; st.textContent = 'Submitted.';
+    btn.textContent = 'Submitted';
+    submitted++;
+    if (submitted >= CALLS.length){
+      document.getElementById('app').hidden = true;
+      document.getElementById('thanks').hidden = false;
+      window.scrollTo(0, 0);
+    }
+  }catch(err){
+    btn.disabled = false;
+    st.className = 'state'; st.textContent = 'Could not submit: ' + err.message;
+  }
+}
+
+document.addEventListener('click', e => {
+  const tab = e.target.closest('.tab');
+  if (tab){
+    const i = tab.dataset.i, v = tab.dataset.v;
+    tab.parentElement.querySelectorAll('.tab').forEach(t =>
+      t.setAttribute('aria-selected', String(t === tab)));
+    document.getElementById('tf' + i).hidden = (v !== 'f');
+    document.getElementById('tb' + i).hidden = (v !== 'b');
+    return;
+  }
+  const btn = e.target.closest('button.save');
+  if (btn && !btn.disabled) submit(Number(btn.dataset.i));
+});
+
+const agree = document.getElementById('agree');
+const begin = document.getElementById('begin');
+agree.addEventListener('change', () => { begin.disabled = !agree.checked; });
+
+begin.addEventListener('click', async () => {
+  begin.disabled = true;
+  begin.textContent = 'Preparing your five calls…';
+  try{
+    const r = await fetch('api/start', {method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({consent:true, knows: document.getElementById('knows').value})});
+    if (!r.ok) throw new Error((await r.json()).error || r.status);
+    const d = await r.json();
+    SESSION = d.session; CALLS = d.calls;
+    document.getElementById('list').innerHTML = CALLS.map(card).join('');
+    document.querySelectorAll('.turns').forEach(wirePlayer);
+    document.getElementById('gate').hidden = true;
+    document.getElementById('app').hidden = false;
+    window.scrollTo(0, 0);
+    progress();
+  }catch(err){
+    begin.disabled = false; begin.textContent = 'Begin review';
+    const g = document.getElementById('gerr');
+    g.className = 'state'; g.textContent = 'Could not start: ' + err.message;
+  }
+});
+
+async function progress(){
+  try{
+    const r = await fetch('api/progress');
+    const p = await r.json();
+    document.getElementById('prog').textContent =
+      p.types_covered + ' of ' + p.types_total + ' fraud types reviewed so far · ' +
+      p.reviews + ' calls graded · ' + p.reviewers + ' reviewers';
+  }catch(e){ document.getElementById('prog').textContent = ''; }
+}
+
+</script>
+</body>
+</html>

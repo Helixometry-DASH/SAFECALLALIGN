@@ -91,6 +91,41 @@ def extract_json_array(t):
             return None
 
 
+# --seeds taf: realistic numbers. "Obvious placeholders" (above) is what produced the
+# 1234 / 0000 / 1588-1234 numbers found in the Korean audit; v60 profiles ask instead
+# for plausible fictional numbers and never invent an official hotline.
+NUMBERS_V60 = (
+    "NUMBERS: never use real working numbers, links or accounts, but make every invented "
+    "number look ordinary - no sequential or repeated digits (no 1234, 0000, 1111, 123-456). "
+    "Never invent an official hotline: refer to the official app, website or the number on "
+    "the card instead.")
+
+
+def load_en_regions():
+    """v60 English is four regions (US, UK, CA, AU), each with its own real organisations,
+    currency, payment rails, official channels, spelling and fiction phone ranges."""
+    import yaml
+    p = os.path.join(HERE, "v60", "taxonomy", "entities_en_regions.yaml")
+    return yaml.safe_load(open(p, encoding="utf-8"))["regions"] if os.path.exists(p) else {}
+
+
+def load_v60_pool(lang):
+    """v60 = the merged best-of seeds (v60/seeds/seeds_v60.jsonl: ours + TeleAntiFraud +
+    our expansion, duplicates merged) plus this language's real local cases, which stay
+    separate because they are region-grounded. Profiles are balanced per SEED."""
+    pool = []
+    def add(path, grounded):
+        if os.path.exists(path):
+            for l in open(path, encoding="utf-8"):
+                s = json.loads(l)
+                s.setdefault("case_id", f"{s['fraud_type']}_{len(pool)}")
+                pool.append(dict(s, grounded=s.get("grounded") or grounded))
+    add(os.path.join(HERE, "v60", "seeds", "seeds_v60.jsonl"), "v60_merged")
+    add(os.path.join(HERE, "v60", "seeds", "sources", f"{BASE_OF.get(lang, lang)}.jsonl"), "real_case")
+    random.Random(f"v60:{lang}").shuffle(pool)   # a small --target samples ALL types, not the first few
+    return pool
+
+
 def load_seed_pool(lang):
     """generic per-type seeds overlaid with the language's (or base lang's) real seeds."""
     pool = {}
@@ -137,6 +172,9 @@ def main():
     ap.add_argument("--max-model-len", type=int, default=4096)
     ap.add_argument("--out-dir", default=os.path.join(HERE, "out", "profiles"))
     ap.add_argument("--smoke", action="store_true")
+    ap.add_argument("--seeds", default="generic", choices=("generic", "v60"),
+                    help="v60 = our seeds + TeleAntiFraud-mined + our expanded sub-scenarios, "
+                         "balanced per seed; requested_action fixed where the seed sets it")
     args = ap.parse_args()
     if args.smoke:
         args.langs = args.langs[:1]; args.target = 12; args.max_rounds = 2
@@ -145,16 +183,19 @@ def main():
     from vllm import LLM, SamplingParams
     from transformers import AutoTokenizer
     tok = AutoTokenizer.from_pretrained(MODEL)
-    llm = LLM(model=MODEL, max_model_len=args.max_model_len, gpu_memory_utilization=0.92,
+    llm = LLM(model=MODEL, max_model_len=args.max_model_len,
+              gpu_memory_utilization=float(os.environ.get("GEN_GPU_UTIL", "0.92")),
               quantization="awq" if "AWQ" in MODEL else None)
     sp = SamplingParams(temperature=1.0, top_p=0.95, max_tokens=2600)
 
     REQ = ["grounding_summary", "impersonated_entity", "caller_role", "receiver_profile",
            "initial_event", "risk_node", "requested_action", "safe_verification_channel", "benign_resolution"]
     ENT = load_entities()
+    EN_REG = load_en_regions() if args.seeds == "v60" else {}
 
     for lang in args.langs:
-        pool = load_seed_pool(lang)
+        pool = load_v60_pool(lang) if args.seeds == "v60" else load_seed_pool(lang)
+        key = (lambda x: x["case_id"]) if args.seeds == "v60" else (lambda x: x["fraud_type"])
         cur = ENT["currency"].get(lang, {}).get("symbol", "")
         out_path = os.path.join(args.out_dir, f"{lang}.jsonl")
         recs = [json.loads(l) for l in open(out_path, encoding="utf-8")] if os.path.exists(out_path) else []
@@ -174,23 +215,79 @@ def main():
             # already at quota is not queued at all. Previously each round queued all 39
             # seeds equally and the loop broke on reaching --target, so whatever sat late in
             # a fixed pool order was starved (immigration_embassy 290 vs customer_service 526).
-            have = collections.Counter(r["fraud_type"] for r in recs)
-            quota = -(-args.target // len(pool))        # ceil
-            todo = [x for x in pool if have[x["fraud_type"]] < quota]
+            have = collections.Counter(r.get("seed_id") or r["fraud_type"] for r in recs) \
+                if args.seeds == "v60" else collections.Counter(r["fraud_type"] for r in recs)
+            if args.seeds == "v60":
+                # ~half of the profiles use a non-single call structure (handoff, SMS
+                # callback, follow-up, victim dials in), so those seeds are weighted up
+                ns = [x for x in pool if (x.get("call_structure") or "single_caller") != "single_caller"]
+                w_ns = (len(pool) - len(ns)) / max(1, len(ns))
+                wt = {key(x): (w_ns if x in ns else 1.0) for x in pool}
+                tot = sum(wt.values())
+                quota_of = {k: -(-int(args.target * v) // int(tot)) for k, v in wt.items()}
+                todo = [x for x in pool if have[key(x)] < quota_of[key(x)]]
+                quota = max(quota_of.values())
+            else:
+                quota = -(-args.target // len(pool))        # ceil
+                todo = [x for x in pool if have[key(x)] < quota]
             if not todo:
                 print(f"[profiles] {lang}: every type at quota {quota}", flush=True)
                 break
             prompts, metas = [], []
-            for s in sorted(todo, key=lambda x: have[x["fraud_type"]]):
+            reg_have = collections.Counter((r.get("seed_id"), r.get("region")) for r in recs)
+            if args.seeds == "v60":
+                # weighted random order (Efraimidis-Spirakis): the least-served seeds first,
+                # and among equals non-single structures drawn ~w_ns times as often - so a
+                # SMALL batch already has the intended structure mix
+                _rng = random.Random(f"order:{lang}:{rnd}")
+                order = sorted(todo, key=lambda x: (have[key(x)] / quota_of[key(x)],
+                                                    -(_rng.random() ** (1.0 / wt[key(x)]))))
+            else:
+                order = sorted(todo, key=lambda x: have[key(x)])
+            for s in order:
                 _cur, _cands = pick_entities(ENT, lang, s["fraud_type"])
+                region = None
+                if lang == "en" and EN_REG:
+                    # the region this seed has fewest profiles in, so each scenario is told
+                    # in all four countries
+                    region = min(EN_REG, key=lambda g: (reg_have[(key(s), g)], random.random()))
+                    reg_have[(key(s), region)] += args.per_call
+                    R_ = EN_REG[region]
+                    cats = ENT["fraud_type_entities"].get(s["fraud_type"], [])
+                    cand = [x for c in cats for x in (R_["entities"].get(c) or [])]
+                    random.shuffle(cand)
+                    _cur, _cands = R_["currency"]["symbol"], (cand[:4] or ["a well-known local institution"])
                 user = SCHEMA_HINT.format(n=args.per_call, ftype=s["fraud_type"], region=s.get("region", "global"),
                                           abstract=s["abstract"], svc=s.get("safe_verification_channel", ""),
                                           lang=lang, lang_name=LANG_NAME.get(lang, lang),
                                           currency=_cur or "local currency", entities=", ".join(_cands))
+                if region:
+                    R_ = EN_REG[region]
+                    user += (f"\n\nREGION: every profile is set in {R_['name']}. Use {R_['spelling']} "
+                             f"spelling and idiom, amounts in {R_['currency']['code']} "
+                             f"({R_['currency']['symbol']}), the local payment rails "
+                             f"({', '.join(R_['payment_rails'])}) and local agencies. A genuine caller "
+                             f"would point people to {R_['report_channel']} or the organisation's own "
+                             f"official channel. Any phone number must use {R_['fiction_phone']}.")
+                if args.seeds == "v60":
+                    if s.get("requested_action"):
+                        user += (f"\n\nThe unsafe act in EVERY profile is exactly: "
+                                 f"{s['requested_action']} (harm: {s.get('harm', '')}). "
+                                 f"Set requested_action to that value.")
+                    extra = [f"{k.replace('_', ' ')}: {s[k]}" for k in ("call_structure", "channel")
+                             if s.get(k)]
+                    if s.get("tactics"):
+                        extra.append(f"pressure tactics: {', '.join(map(str, s['tactics']))}")
+                    if extra:
+                        user += ("\nKeep this scenario's shape in every profile - " + "; ".join(extra)
+                                 + ". Vary everything else: the impersonated organisation, the "
+                                 "victim (age, job, situation, how aware they are), the stakes "
+                                 "and the details.")
+                    user += "\n" + NUMBERS_V60
                 prompts.append(tok.apply_chat_template(
                     [{"role": "system", "content": SYS}, {"role": "user", "content": user}],
                     tokenize=False, add_generation_prompt=True))
-                metas.append(s)
+                metas.append(dict(s, _region=region))
             outs = llm.generate(prompts, sp)
             for s, o in zip(metas, outs):
                 if len(recs) >= args.target:
@@ -208,12 +305,24 @@ def main():
                     seen.add(sig(p))
                     cg, eg = next(gc)
                     p["fraud_type"] = s["fraud_type"]
-                    p["super_category"] = SUPER_OF.get(s["fraud_type"], "")
+                    if args.seeds == "v60":
+                        if s.get("requested_action"):
+                            p["requested_action"] = s["requested_action"]   # fixed by design
+                        p["seed_id"] = s["case_id"]
+                        p["harm"] = s.get("harm")
+                        p["is_new_type"] = bool(s.get("is_new_type"))
+                        for k in ("call_structure", "channel"):
+                            if s.get(k):
+                                p[k] = s[k]
+                        if s.get("tactics"):
+                            p["planned_tactics"] = s["tactics"]
+                    p["super_category"] = SUPER_OF.get(s["fraud_type"], "new" if s.get("is_new_type") else "")
                     p["language"] = lang
-                    p["region"] = s.get("region", "global")
+                    p["region"] = s.get("_region") or s.get("region", "global")
                     p["case_source"] = s.get("source_url") or s.get("case_id")
                     p["grounded"] = s.get("grounded", "advisory")
-                    p["currency"] = cur
+                    p["currency"] = (EN_REG[s["_region"]]["currency"]["symbol"]
+                                     if s.get("_region") else cur)
                     p["caller_gender"], p["callee_gender"] = cg, eg
                     p["profile_id"] = f"{lang}_{s['fraud_type']}_{sum(1 for r in recs if r['fraud_type']==s['fraud_type'])+1:04d}"
                     recs.append(p)

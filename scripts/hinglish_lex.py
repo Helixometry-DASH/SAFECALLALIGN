@@ -363,11 +363,30 @@ pix kotak paytm phonepe gpay bhim upi rupay imps neft rtgs
 mbway multibanco bizum vnpay momo zalopay dana ovo gopay shopeepay
 """
 
+# 2026-11-14 Hinglish pilot (Qwen3.8-27B): real words the list lacked - "namaste" alone
+# rejected every call that opened politely. Garbled forms it produced ("rukijiye",
+# "rukijiya", "baner") stay out on purpose, so they are still caught.
+_HI_MORE6 = """
+namaste namaskar chhota chhoti chhote khol kholein kholiye kholna kholo khula
+pakda pakdo pakdna pakad juda judi jude judna chhodna chhodne chhodo chhodiye likhe likho
+likhna likhiye khatarnak arre mutabiq darwaza darwaze uthaiye uthao uthana unme inme
+rukiyega rukiye ruko rukna sakun saken sakein
+swagat achanak sheher shehar haath ghabra ghabraiye ghabraayein ghabrayein ghabrahat aksar
+dhanyawad dhanyavaad sukoon bhagwan khilaaf khilaf inhe unhe khul khulti khulta likh chhod
+utha uthayein uthaiye dikhayein dikhaiye khade khada khadi hataane hatana hataiye dabayenge
+dabaiye dabana ghatna uspar mahine mahina nuksan nuksaan dauran chura churaya dilaati
+dilata dilate
+"""
+_UPI_HANDLES = """
+okhdfc okhdfcbank okaxis oksbi okicici ybl ibl axl apl upi paytm
+fraudster fraudsters messaging taskbar exe rebooting gmail handover andheri saket
+"""
+
 HINGLISH = (_words(_FUNC) | _words(_CONTENT) | _words(_HI_MORE) | _words(_HI_MORE2)
-            | _words(_HI_MORE3) | _words(_HI_MORE4) | _words(_HI_MORE5)
+            | _words(_HI_MORE3) | _words(_HI_MORE4) | _words(_HI_MORE5) | _words(_HI_MORE6)
             | _words(_NAMES) | _words(_PLACES))
 ENGLISH = (_words(_ENG) | _words(_ENG_IN) | _words(_ENG_IN2) | _words(_BRANDS)
-           | _words(_BRANDS2) | _words(_ENG_IN3))
+           | _words(_BRANDS2) | _words(_ENG_IN3) | _words(_UPI_HANDLES))
 
 _DICT = "/usr/share/dict/words"
 if os.path.exists(_DICT):

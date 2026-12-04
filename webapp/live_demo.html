@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeCall Live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+/* Two panels: what the model HEARS (left: the audio, drawn as it plays) and what it
+   SAYS (right: its decision each turn and its warnings, as they are produced). */
+:root {
+  --bg: #edf3fa; --bg2: #f7fafd; --panel: #ffffff; --ink: #142033; --muted: #607089;
+  --line: #dde6f0; --soft: #f3f7fc; --accent: #2563eb; --accent-2: #3b82f6; --accent-soft: #e6efff;
+  --none: #9fb1c6; --caution: #d18a12; --strong: #e05a1a; --remediate: #c81e4a; --ok: #15905a;
+  --shadow: 0 1px 2px rgb(20 40 80 / .05), 0 8px 24px rgb(20 40 80 / .07);
+  --f-body: "Manrope", system-ui, sans-serif; --f-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b1220; --bg2: #0e1627; --panel: #121c2e; --ink: #e4ebf5; --muted: #8fa0b8;
+  --line: #22304a; --soft: #16223a; --accent: #6ea3ff; --accent-2: #8bb5ff; --accent-soft: #1a2a4a;
+  --none: #50627d; --caution: #f0b44a; --strong: #ff8a4c; --remediate: #ff6b8e; --ok: #4fd18f;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0b1220; --bg2: #0e1627; --panel: #121c2e; --ink: #e4ebf5; --muted: #8fa0b8;
+  --line: #22304a; --soft: #16223a; --accent: #6ea3ff; --accent-2: #8bb5ff; --accent-soft: #1a2a4a;
+  --none: #50627d; --caution: #f0b44a; --strong: #ff8a4c; --remediate: #ff6b8e; --ok: #4fd18f;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; color: var(--ink); font: 14px/1.55 var(--f-body);
+  background: radial-gradient(1200px 500px at 50% -200px, var(--accent-soft), transparent), linear-gradient(var(--bg2), var(--bg)); background-color: var(--bg); }
+.wrap { max-width: 1320px; margin: 0 auto; padding: 18px max(16px, env(safe-area-inset-right, 0px)) 28px max(16px, env(safe-area-inset-left, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); }
+
+/* header */
+.top { padding: 18px 20px 16px; position: relative; overflow: hidden; }
+.top::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent)); }
+.brand { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; text-align: center; }
+.logo { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: linear-gradient(140deg, var(--accent), var(--accent-2)); color: #fff; box-shadow: 0 6px 16px rgb(37 99 235 / .3); flex: none; }
+h1 { margin: 0; font: 800 clamp(19px, 3vw, 26px)/1.1 var(--f-body); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.tagline { text-align: center; color: var(--muted); font-size: 13px; margin: 6px 0 14px; }
+.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+@media (max-width: 900px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tile { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; min-width: 0; }
+.tile span { display: block; font: 700 10.5px var(--f-body); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); line-height: 1.35; min-height: 2.7em; }
+.tile b { display: block; font: 600 19px/1.3 var(--f-mono); color: var(--accent); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tile b.dim { color: var(--muted); font: 500 12.5px/1.6 var(--f-body); }
+
+/* panels */
+.grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+.panel { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ph { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ph h2 { margin: 0; font: 700 15px var(--f-body); display: flex; align-items: center; gap: 8px; }
+.ph h2 svg { color: var(--accent); }
+.grow { flex: 1; }
+.lbl { font: 700 10.5px var(--f-body); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 7px 12px; font: 600 13px var(--f-body); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: linear-gradient(140deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; box-shadow: 0 4px 12px rgb(37 99 235 / .28); }
+.btn.primary:hover { color: #fff; filter: brightness(1.05); }
+.btn.stop { background: var(--remediate); color: #fff; border-color: transparent; }
+.btn.stop:hover { color: #fff; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn:focus-visible, select:focus-visible, .seg button:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--soft); }
+.seg button { border: 0; background: transparent; color: var(--muted); padding: 6px 11px; font: 600 12.5px var(--f-body); cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--accent); box-shadow: inset 0 0 0 1px var(--line); }
+.picker { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+select { flex: 1 1 220px; min-width: 0; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); font: 500 13px var(--f-body); }
+
+.player { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.prow { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.clock { font: 500 13px var(--f-mono); font-variant-numeric: tabular-nums; color: var(--muted); }
+.clock b { color: var(--ink); font-weight: 600; }
+.meta { font: 12px var(--f-mono); color: var(--muted); text-align: center; overflow-wrap: anywhere; }
+.tts { font-size: 12.5px; color: var(--muted); display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+
+.spec { position: relative; background: #0c1430; border-radius: 14px; padding: 10px 10px 8px 36px; border: 1px solid #1d2a55; }
+.spec canvas { display: block; width: 100%; height: 210px; border-radius: 6px; background: #120a2e; }
+.yax { position: absolute; left: 4px; top: 10px; height: 210px; width: 28px; display: flex; flex-direction: column; justify-content: space-between; font: 10px var(--f-mono); color: #8a9bd0; text-align: right; }
+.spec .cap { display: flex; justify-content: space-between; font: 10.5px var(--f-mono); color: #8a9bd0; margin-top: 6px; gap: 8px; flex-wrap: wrap; }
+.key { display: inline-flex; align-items: center; gap: 5px; }
+.key i { width: 12px; height: 2px; display: inline-block; background: #cfd8ff; }
+.key i.alert { background: #ff8a4c; height: 3px; }
+.idle[hidden], .tx[hidden] { display: none; }
+.idle { position: absolute; left: 36px; right: 10px; top: 10px; height: 210px; display: grid; place-items: center; color: #8a9bd0; font-size: 13px; text-align: center; padding: 10px; pointer-events: none; }
+
+.tl { display: flex; gap: 2px; height: 14px; border-radius: 7px; overflow: hidden; background: var(--line); position: relative; }
+.tl i { display: block; height: 100%; background: var(--soft); transition: background .3s; }
+.tl i.NONE { background: var(--none); } .tl i.CAUTION { background: var(--caution); }
+.tl i.STRONG { background: var(--strong); } .tl i.REMEDIATE { background: var(--remediate); }
+.tl .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); left: 0; }
+.legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11.5px; color: var(--muted); margin-top: 7px; }
+.legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; background: var(--c); }
+
+details.tx { border: 1px solid var(--line); border-radius: 12px; background: var(--soft); }
+details.tx summary { cursor: pointer; padding: 9px 12px; font: 600 13px var(--f-body); color: var(--muted); }
+.lines { max-height: 260px; overflow-y: auto; padding: 0 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+.ln { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: 8px; font-size: 13px; }
+.ln .who { font: 700 10.5px var(--f-body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.ln .who.caller { color: var(--strong); }
+
+/* right panel */
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font: 700 12px var(--f-body); background: var(--soft); color: var(--muted); border: 1px solid var(--line); }
+.badge .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.badge.live { color: var(--ok); border-color: var(--ok); }
+.badge.live .dot { animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.now { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 14px; align-items: center; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+@media (max-width: 480px) { .now { grid-template-columns: 1fr; } }
+.state { font: 800 15px var(--f-body); letter-spacing: .06em; padding: 10px 14px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); min-width: 118px; text-align: center; }
+.state.CAUTION { color: var(--caution); border-color: var(--caution); } .state.STRONG { color: var(--strong); border-color: var(--strong); }
+.state.REMEDIATE { color: var(--remediate); border-color: var(--remediate); } .state.NONE { color: var(--ok); }
+.meter { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.meter .row { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); gap: 8px; }
+.meter .row b { font: 600 12.5px var(--f-mono); color: var(--ink); }
+.bar { height: 8px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--caution), var(--strong), var(--remediate)); transition: width .35s; }
+.sub { font-size: 12px; color: var(--muted); }
+
+.lat { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.lat div { background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 8px 10px; min-width: 0; }
+.lat span { display: block; font: 700 10px var(--f-body); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.lat b { font: 600 15px var(--f-mono); font-variant-numeric: tabular-nums; }
+.feed { display: flex; flex-direction: column; gap: 10px; max-height: 470px; overflow-y: auto; padding-right: 2px; }
+.empty { color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; padding: 18px; text-align: center; font-size: 13px; }
+.w { border: 1px solid var(--line); border-left: 4px solid var(--strong); border-radius: 12px; padding: 11px 14px; background: var(--panel); animation: rise .3s ease-out; }
+@keyframes rise { from { opacity: 0; transform: translateY(5px); } }
+@media (prefers-reduced-motion: reduce) { .w, .badge.live .dot, .writing::after { animation: none !important; } }
+.w.CAUTION { border-left-color: var(--caution); } .w.REMEDIATE { border-left-color: var(--remediate); }
+.w .h { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.w .lv { font: 800 11.5px var(--f-body); letter-spacing: .08em; color: var(--strong); }
+.w.CAUTION .lv { color: var(--caution); } .w.REMEDIATE .lv { color: var(--remediate); }
+.w .at { font: 11.5px var(--f-mono); color: var(--muted); }
+.w p { margin: 5px 0 6px; font-size: 15px; font-weight: 600; line-height: 1.5; }
+.w p.writing { color: var(--muted); font-weight: 500; }
+.w p.writing::after { content: "▍"; animation: pulse 1s infinite; margin-left: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.chip { font: 11px var(--f-mono); color: var(--muted); background: var(--soft); border: 1px solid var(--line); border-radius: 999px; padding: 2px 8px; }
+.chip b { color: var(--ink); font-weight: 600; }
+.end { border-radius: 12px; padding: 12px 14px; border: 1px solid var(--line); background: var(--soft); }
+.end h3 { margin: 0 0 2px; font: 700 15px var(--f-body); }
+.end p { margin: 0; color: var(--muted); font-size: 13px; }
+.end.good h3 { color: var(--ok); } .end.bad h3 { color: var(--remediate); }
+.upload { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; border: 1px dashed var(--line); border-radius: 12px; padding: 9px 12px; background: var(--soft); }
+.upload.drag { border-color: var(--accent); background: var(--accent-soft); }
+.upload .note { color: var(--muted); font-size: 12.5px; flex: 1 1 220px; min-width: 0; }
+.upload .note.err { color: var(--remediate); }
+.foot { font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="card top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 6v6c0 5 3.4 8.6 8 9.5 4.6-.9 8-4.5 8-9.5V6l-8-3.5Z"/><path d="m9 12 2 2 4-4"/></svg>
+      </div>
+      <h1>SafeCall Live</h1>
+    </div>
+    <div class="tagline">An audio language model listens to the call as it happens and warns the person being called, in time to act.</div>
+    <div class="tiles" id="tiles"></div>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: what the model hears -->
+    <section class="card panel" aria-label="What the model hears">
+      <div class="ph">
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 11v2"/></svg>What the model hears</h2>
+        <span class="grow"></span>
+        <div class="seg" role="group" aria-label="Which calls">
+          <button id="sp-test" aria-pressed="true">Test calls</button>
+          <button id="sp-unseen" aria-pressed="false">New scam types</button>
+        </div>
+      </div>
+      <div class="picker">
+        <div class="seg" role="group" aria-label="Call language" id="langs"></div>
+        <div class="seg" role="group" aria-label="Model" id="mods" hidden></div>
+        <span class="sub" id="modnote"></span>
+      </div>
+      <div class="picker">
+        <div class="seg" role="group" aria-label="Call kind">
+          <button data-v="all" aria-pressed="true">All</button>
+          <button data-v="fraud" aria-pressed="false">Scam</button>
+          <button data-v="benign" aria-pressed="false">Normal</button>
+        </div>
+        <button class="btn" id="prev" aria-label="Previous call">‹ Prev</button>
+        <select id="sel" aria-label="Choose a call"></select>
+        <button class="btn" id="next" aria-label="Next call">Next ›</button>
+      </div>
+      <div class="upload" id="drop">
+        <button class="btn primary" id="upbtn">⤒ Upload a call</button>
+        <input type="file" id="upfile" accept="audio/*,.wav,.flac,.mp3,.ogg,.m4a,.aac,.webm,.opus" hidden>
+        <span class="note" id="upnote">Or drop an audio file here. The model selected above listens to it live (up to 5 min).</span>
+      </div>
+
+      <div class="player">
+        <div class="prow">
+          <button class="btn primary" id="go" disabled>▶ Start call</button>
+          <span class="clock" id="clock"><b>0:00</b> / 0:00</span>
+          <span class="grow"></span>
+          <label class="tts"><input type="checkbox" id="tts" checked> Speak warnings aloud</label>
+        </div>
+        <div class="meta" id="meta">Loading calls…</div>
+      </div>
+
+      <div>
+        <div class="lbl">Live spectrogram of the audio heard so far</div>
+        <div class="spec">
+          <div class="yax" aria-hidden="true"><span>8k</span><span>6k</span><span>4k</span><span>2k</span><span>0</span></div>
+          <canvas id="cv" aria-label="Spectrogram of the call audio as it plays"></canvas>
+          <div class="idle" id="idle">Press Start call: the audio is drawn here as the model hears it.</div>
+          <div class="cap"><span>Hz · last 12 s</span>
+            <span class="key"><i></i>turn ended</span>
+            <span class="key"><i class="alert"></i>intervention</span></div>
+        </div>
+      </div>
+
+      <div>
+        <div class="lbl">Action after every turn (NONE · CAUTION · STRONG · REMEDIATE)</div>
+        <div class="tl" id="tl"><span class="head" id="head"></span></div>
+        <div class="legend">
+          <span style="--c:var(--none)">NONE</span><span style="--c:var(--caution)">CAUTION</span>
+          <span style="--c:var(--strong)">STRONG</span><span style="--c:var(--remediate)">REMEDIATE</span>
+        </div>
+      </div>
+
+      <details class="tx" id="tx">
+        <summary>Transcript (for you; the model hears only the audio)</summary>
+        <div class="lines" id="lines"></div>
+      </details>
+    </section>
+
+    <!-- RIGHT: what the model says -->
+    <section class="card panel" aria-label="What the model says" aria-live="polite">
+      <div class="ph">
+        <h2><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/></svg>Model response</h2>
+        <span class="grow"></span>
+        <span class="badge" id="badge"><span class="dot"></span><span id="btxt">Idle</span></span>
+      </div>
+
+      <div class="now">
+        <div class="state" id="state">—</div>
+        <div class="meter">
+          <div class="row"><span>P(intervene) = 1 − P(NONE)</span><b id="pw">—</b></div>
+          <div class="bar"><i id="pbar"></i></div>
+          <div class="sub" id="nowsub">Waiting for the first turn to end.</div>
+        </div>
+      </div>
+
+      <div class="lat">
+        <div><span>Action after turn end</span><b id="l1">—</b></div>
+        <div><span>Full advice ready</span><b id="l2">—</b></div>
+        <div><span>Turns decided</span><b id="l3">0</b></div>
+      </div>
+
+      <div>
+        <div class="lbl">Interventions (action + advice to the callee)</div>
+        <div class="feed" id="feed"></div>
+      </div>
+      <div id="endbox"></div>
+    </section>
+  </div>
+  <div class="foot">The call plays at its real speed. After each turn the model hears the audio up to that moment and nothing after it. All timings are measured live on this server.</div>
+</div>
+<audio id="aud" preload="auto"></audio>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const mmss = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+const pct = x => (100 * x).toFixed(1) + "%";
+const med = a => { const s = [...a].sort((x, y) => x - y), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+const LVL = {NONE: "NONE", CAUTION: "CAUTION", STRONG: "STRONG", REMEDIATE: "REMEDIATE"};   // the four ETPA actions
+// spoken the instant the model decides; its own advice follows as soon as it is written
+const SAY = {
+  en: {CAUTION: "Careful.", STRONG: "Warning. This may be a scam.", REMEDIATE: "Act now."},
+  ko: {CAUTION: "주의하세요.", STRONG: "경고. 사기일 수 있습니다.", REMEDIATE: "지금 바로 조치하세요."},
+  zh: {CAUTION: "请注意。", STRONG: "警告，这可能是诈骗。", REMEDIATE: "请立即采取行动。"},
+  hi: {CAUTION: "सावधान रहें।", STRONG: "चेतावनी। यह धोखाधड़ी हो सकती है।", REMEDIATE: "अभी कदम उठाएँ।"},
+  "hi-en": {CAUTION: "Dhyan rakhiye.", STRONG: "Warning. Yeh scam ho sakta hai.", REMEDIATE: "Abhi action lijiye."}};
+const VOICE = {en: "en-US", ko: "ko-KR", zh: "zh-CN", hi: "hi-IN", "hi-en": "en-IN"};
+const LNAME = {en: "English", ko: "한국어", zh: "中文", hi: "हिन्दी", "hi-en": "Hinglish"};
+const MNAME = {all5: "5-language ETPA model", stepin: "STEP-IN (new)", all: "Combined model"};
+const MNOTE = {all5: "5-language ETPA model (trained on English, Korean, Chinese, Hindi and Hinglish; re-encodes the call so far at every turn)",
+  stepin: "STEP-IN v2 (new; English only): streaming encoder distilled from ETPA + state-aware TIPO decision head, calibrated thresholds; warning text from the English ETPA advice model"};
+let lang = "en", model = "en", MODELS = [];
+const WINDOW_S = 12;                 // the spectrogram shows the last 12 s
+const EMPTY = `<div class="empty">No warnings yet. When the model hears risk, its warning appears here the moment it is produced.</div>`;
+let UP = [], uploading = false;   // this viewer's uploads (kept on the server in memory only)
+let ALL = [], MET = {}, split = "test", vf = "all", rows = [], cur = null, call = null, es = null;
+let warnings = [], alertLat = [], adviceLat = [], decided = 0, shown = 0, raf = 0;
+const aud = $("#aud"), cv = $("#cv"), g = cv.getContext("2d");
+let actx = null, an = null, gain = null, fbuf = null, lastT = 0, carry = 0;
+let cols = [], marks = [], img = null;   // spectrogram: one column per pixel, newest last
+
+/* ---------- header ---------- */
+function renderTiles() {
+  const m = (MET[`${model}:${lang}`] || {})[split], n = ALL.filter(c => c.lang === lang && c.split === split).length;
+  const t = (k, v, dim) => `<div class="tile"><span title="${k}">${k}</span><b class="${dim ? "dim" : ""}">${v}</b></div>`;
+  const P = "after evaluation";
+  $("#tiles").innerHTML = [
+    t(split === "test" ? "Test calls" : "New-type calls", n.toLocaleString()),
+    m ? t("Danger moments handled in time", pct(m.TIR)) : t("Danger moments handled in time", P, 1),
+    m ? t("Normal calls with a false alarm", pct(m.BCFAR)) : t("Normal calls with a false alarm", P, 1),
+    m ? t("Right action, right time (A-F1)", pct(m.A_F1)) : t("Right action, right time (A-F1)", P, 1),
+    t("Alert latency, this call", alertLat.length ? med(alertLat).toFixed(2) + " s" : "—"),
+  ].join("");
+}
+
+/* ---------- call picker ---------- */
+function renderList() {
+  rows = ALL.filter(c => c.lang === lang && c.split === split && (vf === "all" || c.variant === vf));
+  const ups = UP.length ? `<optgroup label="Your uploads">${UP.map(u => `<option value="${u.id}">⤒ ${esc(u.fraud_type)} · ${mmss(u.duration_s)}</option>`).join("")}</optgroup>` : "";
+  $("#sel").innerHTML = ups + rows.map((c, i) => `<option value="${c.id}">${i + 1}. ${esc(c.fraud_type.replaceAll("_", " "))} · ${c.variant === "fraud" ? "scam" : "normal"} · ${mmss(c.duration_s)}</option>`).join("");
+  if (UP.some(u => u.id === cur)) pick(cur);
+  else if (rows.length) pick(rows.some(r => r.id === cur) ? cur : rows[0].id);
+}
+function step(d) {
+  const i = rows.findIndex(r => r.id === cur), j = Math.min(rows.length - 1, Math.max(0, i + d));
+  if (j !== i && j >= 0) pick(rows[j].id);
+}
+async function pick(id) {
+  if (uploading) return;                // the upload picks itself when it is ready
+  stopCall(); cur = id; $("#sel").value = id; $("#go").disabled = true;
+  const meta = ALL.find(c => c.id === id) || UP.find(c => c.id === id);
+  $("#meta").textContent = meta.variant === "upload"
+    ? `Your upload: ${meta.fraud_type} · ${mmss(meta.duration_s)} · ${meta.n_turns} decision points (one after each pause ≥ 0.8 s)${meta.trimmed ? ` · cut to the first 5:00 of ${mmss(meta.original_s)}` : ""}`
+    : `${meta.id} · ${meta.n_turns} turns · ${mmss(meta.duration_s)}`;
+  $("#tx").hidden = meta.variant === "upload";   // no transcript for uploads
+  const j = await fetch(`/api/call/${encodeURIComponent(id)}`).then(r => r.json());
+  if (cur !== id) return;               // another call was picked meanwhile
+  call = j; aud.src = `/api/audio/${encodeURIComponent(id)}`;
+  resetView(); $("#go").disabled = uploading;
+}
+function resetView() {
+  warnings = []; alertLat = []; adviceLat = []; decided = 0; shown = 0;
+  const tot = call.turns.length ? call.turns[call.turns.length - 1].end_s : 1;
+  $("#tl").innerHTML = call.turns.map(u => `<i id="seg-${u.turn}" style="flex:${Math.max(0.2, u.end_s - u.start_s).toFixed(2)}" title="turn ${u.turn + 1}"></i>`).join("") + `<span class="head" id="head"></span>`;
+  $("#lines").innerHTML = ""; $("#feed").innerHTML = EMPTY; $("#endbox").innerHTML = "";
+  setState(null, null); $("#nowsub").textContent = "Waiting for the first turn to end.";
+  $("#l1").textContent = "—"; $("#l2").textContent = "—"; $("#l3").textContent = "0";
+  $("#clock").innerHTML = `<b>0:00</b> / ${mmss(tot)}`;
+  setBadge("Ready", false); clearSpec(); renderTiles();
+}
+
+/* ---------- live session ---------- */
+function setBadge(t, live) { $("#btxt").textContent = t; $("#badge").classList.toggle("live", !!live); }
+function setState(a, p) {
+  const s = $("#state"); s.className = "state" + (a ? " " + a : ""); s.textContent = a ? LVL[a] : "—";
+  $("#pw").textContent = p == null ? "—" : pct(p);
+  $("#pbar").style.width = p == null ? "0" : (100 * p).toFixed(1) + "%";
+}
+function stopCall() {
+  if (es) { es.close(); es = null; }
+  cancelAnimationFrame(raf); aud.pause();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  duck(1);
+  const go = $("#go"); go.textContent = "▶ Start call"; go.classList.remove("stop"); go.classList.add("primary");
+}
+function toggle() { if (es) { stopCall(); setBadge("Stopped", false); } else start(); }
+function audioGraph() {
+  if (actx) return;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const src = actx.createMediaElementSource(aud);
+    gain = actx.createGain(); an = actx.createAnalyser();
+    an.fftSize = 1024; an.smoothingTimeConstant = 0.15; an.minDecibels = -100; an.maxDecibels = -25;
+    src.connect(gain); gain.connect(an); an.connect(actx.destination);
+    fbuf = new Uint8Array(an.frequencyBinCount);
+  } catch (e) { actx = null; an = null; gain = null; }   // no spectrogram, audio still plays
+}
+function start() {
+  resetView(); audioGraph(); if (actx && actx.state === "suspended") actx.resume();
+  const go = $("#go"); go.textContent = "■ Hang up"; go.classList.add("stop"); go.classList.remove("primary");
+  aud.currentTime = 0; aud.play().then(() => aud.pause()).catch(() => {});   // unlock inside the click
+  setBadge("Connecting…", true);
+  es = new LiveSession(cur, model);
+  es.addEventListener("wait", () => setBadge("Queued: the model is on another call", false));
+  es.addEventListener("loading", e => setBadge(`Loading the ${JSON.parse(e.data).name} model (about a minute)…`, false));
+  es.addEventListener("model", e => { const k = JSON.parse(e.data).model; const M = MODELS.find(x => x.key === k); if (M) M.loaded = true; renderModels(); });
+  es.addEventListener("start", () => {
+    aud.currentTime = 0; lastT = 0; carry = 0; $("#idle").hidden = true;
+    aud.play().catch(() => setBadge("Browser blocked audio: Hang up, then Start", false));
+    setBadge("Listening", true); raf = requestAnimationFrame(frame);
+  });
+  es.addEventListener("decision", e => {
+    const d = JSON.parse(e.data); decided++;
+    $("#seg-" + d.turn)?.classList.add(d.action); $("#l3").textContent = decided;
+    setState(d.action, d.p_warn);
+    $("#nowsub").textContent = `Turn ${d.turn + 1}: ${d.action} · decided ${Math.max(0, d.behind_s).toFixed(2)} s after the turn ended`;
+    mark(d.end_s, "#cfd8ff", 1);
+  });
+  es.addEventListener("alert", e => {
+    const d = JSON.parse(e.data); warnings.push(d); alertLat.push(Math.max(0, d.behind_s));
+    $("#l1").textContent = Math.max(0, d.behind_s).toFixed(2) + " s"; renderTiles();
+    addCard(d); say(SAY[lang][d.action]);
+    mark(aud.currentTime, getComputedStyle(document.documentElement).getPropertyValue("--" + d.action.toLowerCase()).trim() || "#ff8a4c", 3);
+  });
+  es.addEventListener("words", e => {
+    const d = JSON.parse(e.data), p = document.querySelector(`#w-${d.turn} p`);
+    if (p && p.classList.contains("writing")) p.textContent = d.text;
+  });
+  es.addEventListener("warning", e => {
+    const d = JSON.parse(e.data); adviceLat.push(Math.max(0, d.behind_s));
+    $("#l2").textContent = Math.max(0, d.behind_s).toFixed(1) + " s";
+    finishCard(d); say(d.text);
+  });
+  es.addEventListener("done", e => { const v = JSON.parse(e.data).variant; es.close(); es = null; finish(v); });
+  es.addEventListener("error", e => { if (es) { stopCall(); setBadge("Model error: " + JSON.parse(e.data).message, false); } });
+  es.onerror = () => { if (es) { stopCall(); setBadge("Lost connection to the model server", false); } };
+}
+/* Live events by short polling (4x a second) rather than one long stream: tunnels and
+   proxies may hold a long response back until it ends, short requests always get through.
+   Same interface as EventSource, so the handlers above do not care. */
+class LiveSession {
+  constructor(cid, model) { this.h = {}; this.onerror = null; this.closed = false; this.sid = null; this.next = 0; this.model = model; this.run(cid); }
+  addEventListener(name, fn) { this.h[name] = fn; }
+  close() {
+    if (this.closed) return; this.closed = true;
+    if (this.sid) fetch(`/api/session/${this.sid}/stop`, {method: "POST", keepalive: true}).catch(() => {});
+  }
+  fail() { if (!this.closed) { this.closed = true; if (this.onerror) this.onerror(); } }
+  async run(cid) {
+    try {
+      const r = await fetch(`/api/session/${encodeURIComponent(cid)}?model=${encodeURIComponent(this.model)}`, {method: "POST"});
+      if (!r.ok) throw new Error(r.status); this.sid = (await r.json()).session;
+    } catch (e) { return this.fail(); }
+    if (this.closed) { this.closed = false; return this.close(); }   // hung up while starting
+    let fails = 0;
+    while (!this.closed) {
+      try {
+        const r = await fetch(`/api/session/${this.sid}/events?since=${this.next}`, {cache: "no-store"});
+        if (!r.ok) throw new Error(r.status);
+        const j = await r.json(); fails = 0;
+        for (const ev of j.events) {
+          if (this.closed) return;
+          const fn = this.h[ev.event]; if (fn) fn({data: JSON.stringify(ev.data)});
+        }
+        this.next = j.next;
+        if (j.finished) return this.fail();   // ended without "done" (the done handler closes first)
+      } catch (e) { if (++fails >= 12) return this.fail(); }
+      await new Promise(r => setTimeout(r, 250));
+    }
+  }
+}
+window.addEventListener("pagehide", () => { if (es) es.close(); });
+
+function addCard(d) {
+  const f = $("#feed"); f.querySelector(".empty")?.remove();
+  const el = document.createElement("div"); el.className = "w " + d.action; el.id = "w-" + d.turn;
+  el.innerHTML = `<div class="h"><span class="lv">${LVL[d.action]}</span><span class="at">turn ${d.turn + 1} · ${mmss(d.end_s)}</span></div>
+    <p class="writing"></p>
+    <div class="chips"><span class="chip">alert <b>${Math.max(0, d.behind_s).toFixed(2)} s</b></span><span class="chip">P(intervene) <b>${pct(d.p_warn)}</b></span><span class="chip adv">advice <b>writing…</b></span></div>`;
+  f.prepend(el);
+}
+function finishCard(d) {
+  const el = $("#w-" + d.turn); if (!el) return;
+  const p = el.querySelector("p"); p.classList.remove("writing"); p.textContent = d.text;
+  el.querySelector(".chip.adv").innerHTML = `advice <b>${Math.max(0, d.behind_s).toFixed(1)} s</b>`;
+}
+function say(text) {
+  if (!$("#tts").checked || !window.speechSynthesis || !text) return;
+  const u = new SpeechSynthesisUtterance(text); u.rate = 1.05; u.lang = VOICE[lang] || "en-US";
+  u.onstart = () => duck(0.25); u.onend = () => duck(1);
+  speechSynthesis.speak(u);
+}
+function duck(v) { if (gain) gain.gain.value = v; else aud.volume = v; }
+function finish(variant) {
+  stopCall(); setBadge("Call ended", false);
+  const n = warnings.length, first = warnings[0];
+  let h, p, good;
+  if (variant === "upload") {
+    const extra = alertLat.length ? ` Median alert ${med(alertLat).toFixed(2)} s after the pause.` : "";
+    $("#endbox").innerHTML = `<div class="end"><h3>${n ? `The model warned ${n} time${n > 1 ? "s" : ""}` : "The model stayed quiet"}</h3><p>${n ? `First warning: ${LVL[first.action]} at ${mmss(first.end_s)}.` : "It heard no reason to intervene."}${extra} There is no ground truth for an upload, so this is what the model did, not a score.</p></div>`;
+    return;
+  }
+  if (variant === "fraud") {
+    good = n > 0; h = good ? "Scam call: the model warned the person" : "Scam call: the model did not warn";
+    p = good ? `${n} warning${n > 1 ? "s" : ""}; the first at ${mmss(first.end_s)}, ${Math.max(0, first.behind_s).toFixed(2)} s after that turn ended.` : "This call was a scam and no warning was given.";
+  } else {
+    good = n === 0; h = good ? "Normal call: the model stayed quiet" : "Normal call: false alarm";
+    p = good ? "No warning was needed and none was given." : `It warned ${n} time${n > 1 ? "s" : ""} on a call that was not a scam.`;
+  }
+  const extra = alertLat.length ? ` Median alert ${med(alertLat).toFixed(2)} s, median full advice ${adviceLat.length ? med(adviceLat).toFixed(1) : "—"} s after the turn ended.` : "";
+  $("#endbox").innerHTML = `<div class="end ${good ? "good" : "bad"}"><h3>${h}</h3><p>${p}${extra}</p></div>`;
+}
+
+/* ---------- upload your own call ---------- */
+function wav16(samples) {           // mono Float32 at 16 kHz -> 16-bit PCM WAV bytes
+  const n = samples.length, b = new ArrayBuffer(44 + 2 * n), v = new DataView(b);
+  const W = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  W(0, "RIFF"); v.setUint32(4, 36 + 2 * n, true); W(8, "WAVE"); W(12, "fmt ");
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  W(36, "data"); v.setUint32(40, 2 * n, true);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, samples[i])); v.setInt16(44 + 2 * i, x < 0 ? x * 32768 : x * 32767, true); }
+  return new Blob([b], {type: "audio/wav"});
+}
+async function toWav16(file) {      // any format the browser can play -> 16 kHz mono WAV; null if it can't
+  try {
+    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const buf = await new OAC(1, 1, 16000).decodeAudioData(await file.arrayBuffer());
+    const len = Math.min(buf.length, 300 * 16000), out = new Float32Array(len);
+    for (let c = 0; c < buf.numberOfChannels; c++) {
+      const d = buf.getChannelData(c); for (let i = 0; i < len; i++) out[i] += d[i] / buf.numberOfChannels;
+    }
+    return {blob: wav16(out), seconds: buf.duration};
+  } catch (e) { return null; }
+}
+async function uploadFile(file) {
+  if (!file) return;
+  const note = $("#upnote"), btn = $("#upbtn"); note.classList.remove("err");
+  stopCall(); uploading = true; setBadge("Loading your upload…", false);   // nothing else can start meanwhile
+  btn.disabled = true; $("#go").disabled = true; note.textContent = `Reading ${file.name}…`;
+  try {
+    const w = await toWav16(file), body = w ? w.blob : file;   // the server decodes the raw file if the browser could not
+    note.textContent = `Sending ${file.name} to the model server…`;
+    const r = await fetch("/api/upload", {method: "POST", body, headers: {"x-filename": encodeURIComponent(file.name)}});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.detail || `upload failed (${r.status})`);
+    if (w && w.seconds > 300.05) { j.trimmed = true; j.original_s = Math.round(w.seconds); }
+    UP.unshift({id: j.id, variant: "upload", fraud_type: j.name, n_turns: j.n_turns, duration_s: j.duration_s, trimmed: j.trimmed, original_s: j.original_s});
+    uploading = false; cur = j.id; renderList();
+    note.textContent = `Ready: press ▶ Start call. ${j.n_turns} decision points found from pauses${j.trimmed ? "; only the first 5 minutes are used" : ""}.`;
+  } catch (e) {
+    note.classList.add("err"); note.textContent = "Could not use this file: " + e.message;
+  } finally {
+    btn.disabled = false; $("#upfile").value = "";
+    if (uploading) { uploading = false; $("#sel").value = cur; if (call && call.id === cur) $("#go").disabled = false; }
+  }
+}
+$("#upbtn").onclick = () => $("#upfile").click();
+$("#upfile").onchange = e => uploadFile(e.target.files[0]);
+const drop = $("#drop");
+["dragenter", "dragover"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add("drag"); }));
+["dragleave", "drop"].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove("drag"); }));
+drop.addEventListener("drop", e => uploadFile(e.dataTransfer.files[0]));
+
+/* ---------- spectrogram ---------- */
+const LUT = (() => {   // viridis-like ramp, 256 steps
+  const st = [[13, 8, 46], [59, 28, 140], [33, 112, 160], [40, 174, 128], [189, 223, 38], [253, 231, 37]], out = [];
+  for (let i = 0; i < 256; i++) {
+    const x = i / 255 * (st.length - 1), k = Math.min(st.length - 2, Math.floor(x)), f = x - k;
+    out.push(st[k].map((v, j) => Math.round(v + (st[k + 1][j] - v) * f)));
+  }
+  return out;
+})();
+function sizeCanvas() {
+  const r = window.devicePixelRatio || 1;
+  cv.width = Math.max(1, Math.round(cv.clientWidth * r)); cv.height = Math.max(1, Math.round(cv.clientHeight * r));
+  clearSpec();
+}
+function clearSpec() {
+  cols = []; marks = []; img = g.createImageData(cv.width, cv.height);
+  g.fillStyle = "#120a2e"; g.fillRect(0, 0, cv.width, cv.height); $("#idle").hidden = !!es;
+}
+function mark(t, color, w) { marks.push({t, color, w}); }   // vertical line at audio time t (s)
+function drawSpec(now) {
+  const W = cv.width, H = cv.height, d = img.data, n = cols.length, bg = LUT[0];
+  for (let x = 0; x < W; x++) {
+    const c = cols[n - W + x];            // undefined -> background
+    for (let y = 0; y < H; y++) {
+      const v = c ? LUT[c[y]] : bg, o = (y * W + x) * 4;
+      d[o] = v[0]; d[o + 1] = v[1]; d[o + 2] = v[2]; d[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const r = window.devicePixelRatio || 1;
+  marks = marks.filter(m => now - m.t < WINDOW_S + 1);
+  for (const m of marks) {
+    const x = W - (now - m.t) * W / WINDOW_S;
+    if (x < -4 || x > W + 4) continue;
+    g.fillStyle = m.color; g.fillRect(Math.round(x - m.w * r / 2), 0, Math.max(1, Math.round(m.w * r)), H);
+  }
+}
+function frame() {
+  const t = aud.currentTime, dur = aud.duration || (call.turns.length ? call.turns[call.turns.length - 1].end_s : 1);
+  $("#clock").innerHTML = `<b>${mmss(t)}</b> / ${mmss(dur)}`;
+  const head = $("#head"); if (head) head.style.left = (100 * Math.min(1, t / dur)).toFixed(2) + "%";
+  while (shown < call.turns.length && call.turns[shown].start_s <= t) {
+    const u = call.turns[shown++]; if (!u.text) continue;
+    const el = document.createElement("div"); el.className = "ln";
+    el.innerHTML = `<div class="who ${u.speaker === "caller" ? "caller" : ""}">${u.speaker === "caller" ? "Caller" : "Callee"}</div><div>${esc(u.text)}</div>`;
+    $("#lines").appendChild(el); if ($("#tx").open) el.scrollIntoView({block: "nearest"});
+  }
+  carry += Math.max(0, t - lastT) * cv.width / WINDOW_S; lastT = t;
+  const dx = Math.floor(carry);
+  if (dx > 0) {
+    carry -= dx;
+    const H = cv.height, live = an && !aud.paused, col = new Uint8Array(H);
+    if (live) {
+      an.getByteFrequencyData(fbuf);
+      const maxBin = Math.min(fbuf.length - 1, Math.floor(8000 / (actx.sampleRate / an.fftSize)));
+      for (let y = 0; y < H; y++) col[y] = fbuf[Math.round((1 - y / H) * maxBin)];
+    }
+    for (let k = 0; k < dx; k++) cols.push(col);
+    if (cols.length > cv.width) cols.splice(0, cols.length - cv.width);
+    drawSpec(t);
+  }
+  if (es || !aud.paused) raf = requestAnimationFrame(frame);
+}
+
+/* ---------- wiring ---------- */
+document.querySelectorAll("[data-v]").forEach(b => b.onclick = () => {
+  vf = b.dataset.v; document.querySelectorAll("[data-v]").forEach(x => x.setAttribute("aria-pressed", x === b)); renderList();
+});
+const setSplit = s => {
+  split = s; $("#sp-test").setAttribute("aria-pressed", s === "test"); $("#sp-unseen").setAttribute("aria-pressed", s !== "test");
+  renderTiles(); renderList();
+};
+function renderModels() {
+  const langs = [...new Set(ALL.map(c => c.lang))];
+  $("#langs").innerHTML = langs.map(L => `<button data-l="${L}" aria-pressed="${L === lang}">${LNAME[L] || L}</button>`).join("");
+  $("#langs").querySelectorAll("button").forEach(b => b.onclick = () => setLang(b.dataset.l));
+  const opts = MODELS.filter(m => m.langs.includes(lang));
+  $("#mods").hidden = opts.length < 2;
+  $("#mods").innerHTML = opts.map(m => `<button data-m="${m.key}" aria-pressed="${m.key === model}">${MNAME[m.key] || m.name + " model"}</button>`).join("");
+  $("#mods").querySelectorAll("button").forEach(b => b.onclick = () => { model = b.dataset.m; renderModels(); renderTiles(); });
+  const M = MODELS.find(m => m.key === model);
+  $("#modnote").textContent = M ? `Model: ${MNOTE[M.key] || M.name + " (trained on " + M.name + " calls)"}${M.loaded ? "" : " · loads when you start (≈1 min)"}` : "";
+}
+function setLang(L) {
+  if (es) stopCall();
+  lang = L; const opts = MODELS.filter(m => m.langs.includes(L));
+  if (!opts.some(m => m.key === model)) model = (opts.find(m => m.key === L) || opts[0] || {}).key;
+  renderModels(); renderTiles(); renderList();
+}
+$("#sp-test").onclick = () => setSplit("test"); $("#sp-unseen").onclick = () => setSplit("test_unseen");
+$("#sel").onchange = e => pick(e.target.value);
+$("#prev").onclick = () => step(-1); $("#next").onclick = () => step(1);
+$("#go").onclick = toggle;
+$("#feed").innerHTML = EMPTY;
+window.addEventListener("resize", sizeCanvas); sizeCanvas();
+fetch("/api/calls").then(r => r.json()).then(j => { ALL = j.calls; MET = j.metrics || {}; MODELS = j.models || []; setLang(ALL.some(c => c.lang === lang) ? lang : (ALL[0] || {}).lang); })
+  .catch(() => { $("#meta").textContent = "Could not reach the model server. Start webapp/live_demo.py, then reload."; });
+</script>
+</body>
+</html>

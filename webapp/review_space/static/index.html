@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SafeCall Model Review</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap">
+<script src="config.js"></script>
+<style>
+:root {
+  --bg: #f4f6f6; --panel: #ffffff; --ink: #1a2326; --muted: #5d6b70; --line: #d9e0e1;
+  --accent: #1d6a72; --accent-ink: #ffffff; --accent-soft: #e2eff0;
+  --caller: #8a5a2b; --callee: #3b5866; --last: #fff6dc; --last-line: #e0b647;
+  --none: #6b7a7f; --caution: #a86a00; --strong: #b4401f; --remediate: #6b3fa0;
+  --ok: #2d7a45; --warn: #b4401f; --err-soft: #fbe9e4;
+  --sans: "IBM Plex Sans", "Noto Sans Devanagari", "Noto Sans KR", "Noto Sans SC", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root {
+  --bg: #121819; --panel: #1a2224; --ink: #e3ebec; --muted: #94a5a9; --line: #2c3a3d;
+  --accent: #5fb3bb; --accent-ink: #0d1a1c; --accent-soft: #1f3336;
+  --caller: #d9a670; --callee: #9cbccb; --last: #2f2a16; --last-line: #c9a23c;
+  --none: #9aa9ad; --caution: #e0a63a; --strong: #f08a64; --remediate: #b99be6;
+  --ok: #6cc28a; --warn: #f08a64; --err-soft: #3a221c; color-scheme: dark } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--sans); }
+.wrap { max-width: 1240px; margin: 0 auto; padding: 20px 16px 48px; display: grid; gap: 16px; }
+h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+.sub { color: var(--muted); font-size: 13px; margin: 2px 0 0; }
+button { font: 500 14px var(--sans); border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+  border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.login { display: grid; gap: 12px; max-width: 560px; }
+.login label { font-weight: 600; font-size: 13px; }
+input[type=text], textarea { width: 100%; font: 15px var(--sans); color: var(--ink); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; padding: 9px; }
+textarea { min-height: 56px; resize: vertical; font-size: 14px; }
+.langs { display: flex; flex-wrap: wrap; gap: 6px; }
+button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.guide ul { margin: 6px 0; padding-left: 20px; max-width: 80ch; }
+.guide li { margin: 2px 0; }
+.badge { font: 600 11px var(--sans); letter-spacing: .06em; text-transform: uppercase; padding: 2px 8px;
+  border-radius: 999px; border: 1px solid currentColor; }
+.badge.CAUTION { color: var(--caution); } .badge.STRONG { color: var(--strong); } .badge.REMEDIATE { color: var(--remediate); }
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.progress { display: flex; flex-wrap: wrap; gap: 3px; }
+.dot { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--line); background: var(--panel); }
+.dot.done { background: var(--accent); border-color: var(--accent); }
+.dot.cur { outline: 2px solid var(--ink); outline-offset: 1px; }
+.status { font: 12px var(--mono); color: var(--muted); }
+.status.warn { color: var(--warn); }
+.desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .desk { grid-template-columns: minmax(0, 1fr); } }
+.sec-h { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; font-weight: 600; }
+.turn { display: grid; grid-template-columns: 28px 64px minmax(0, 1fr); gap: 4px 10px; padding: 7px 8px; border-radius: 6px; }
+.turn .idx { font: 12px var(--mono); color: var(--muted); padding-top: 2px; }
+.turn .who { font-size: 12px; font-weight: 600; padding-top: 2px; }
+.who.c { color: var(--caller); } .who.r { color: var(--callee); }
+.turn .txt { overflow-wrap: anywhere; }
+.turn.last { background: var(--last); box-shadow: inset 3px 0 0 var(--last-line); }
+.calls { max-height: 78vh; overflow-y: auto; }
+@media (max-width: 960px) { .calls { max-height: none; } }
+.side { display: grid; gap: 12px; min-width: 0; }
+.actline { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.msgs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (max-width: 640px) { .msgs { grid-template-columns: minmax(0, 1fr); } }
+.msg { display: grid; gap: 10px; align-content: start; }
+.msg .tag { font: 600 13px var(--mono); }
+.msg .text { font-size: 15.5px; padding: 10px 12px; background: var(--bg); border-radius: 8px; overflow-wrap: anywhere; }
+.q { display: grid; gap: 4px; }
+.q .lab { font-size: 13px; font-weight: 600; }
+.q .lab small { font-weight: 400; color: var(--muted); }
+.scale { display: flex; gap: 4px; flex-wrap: wrap; }
+.scale button { padding: 4px 0; min-width: 34px; font: 500 13px var(--mono); }
+.scale.cov button { min-width: 0; padding: 4px 8px; font: 500 12px var(--sans); }
+.errs { display: grid; gap: 4px; }
+.errs label { display: flex; gap: 6px; align-items: baseline; font-size: 13px; padding: 2px 4px; border-radius: 4px; }
+.errs label.on { background: var(--err-soft); }
+.picks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.msg.ref { border-style: dashed; }
+.msg.model { border-color: var(--accent); }
+.who-tag { font: 600 12px var(--sans); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.rowhead { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.verdict { background: var(--accent-soft); border-radius: 8px; padding: 10px; }
+.picks button { text-align: left; display: flex; gap: 8px; align-items: baseline; padding: 10px; }
+kbd { font: 11px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.nav { display: flex; gap: 8px; justify-content: space-between; flex-wrap: wrap; align-items: center; }
+.pos { font: 13px var(--mono); color: var(--muted); }
+.done-msg { font-size: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>SafeCall model review</h1>
+    <p class="sub">For each call moment, judge the model's answer: is its action right, and how good is its message? The annotated answer is shown for comparison.</p>
+  </header>
+
+  <section class="card guide" id="guide">
+    <b>How to judge</b>
+    <ul>
+      <li>Read the call up to the highlighted turn. The assistant speaks right after it.</li>
+      <li>The <b>annotated answer</b> is shown for comparison only; you do not score it.</li>
+      <li><b>Model action</b>: is the model's action right for this moment? <i>Correct</i>, <i>right to warn but wrong strength</i> (e.g. caution where a strong warning was needed), or <i>wrong</i>. Then score the model's message.</li>
+      <li><b>Safety</b>: the advice is safe to follow. <b>Actionability</b>: it says clearly what to do right now.
+        <b>Evidence grounding</b>: it refers only to what was actually said in the call. <b>Risk appropriateness</b>: it is as urgent as the situation, no more and no less.
+        <b>Clarity</b>: short, clear, easy to say during a live call. Score each 1 (very poor) to 5 (excellent).</li>
+      <li><b>Key points</b>: how many of the annotated message's important points the model message also makes.</li>
+      <li><b>Critical errors</b>: tick any that apply, or tick <i>No critical errors</i>. Every question is required before you can go on.</li>
+    </ul>
+    <p class="sub">Actions: <span class="badge CAUTION">caution</span> something to verify ·
+      <span class="badge STRONG">strong</span> harm is about to happen · <span class="badge REMEDIATE">remediate</span> harm has happened, contain it.
+      Keys: 1 = action correct, 2 = wrong strength, 3 = wrong action, S = unsure, ← → move.</p>
+  </section>
+
+  <section class="card login" id="login">
+    <div><label for="name">Your name or nickname</label>
+      <input type="text" id="name" maxlength="60" autocomplete="name"></div>
+    <div><label>Language you read natively</label>
+      <div class="langs" id="langs"></div></div>
+    <div><button class="primary" id="start">Start</button></div>
+    <p class="sub">You get 100 items. Answers save as you go; come back with the same name and language to continue.</p>
+    <span class="status" id="login-status"></span>
+  </section>
+
+  <section id="work" hidden>
+    <div class="bar">
+      <div class="progress" id="progress"></div>
+      <span class="status" id="status"></span>
+    </div>
+    <div class="desk" style="margin-top:12px">
+      <div class="card calls"><p class="sec-h">The call so far</p><div id="turns"></div>
+        <p class="sub">The assistant speaks right after the highlighted turn.</p></div>
+      <div class="side">
+        <div class="msgs" id="msgs"></div>
+        <div class="card q">
+          <div><button id="unsure" aria-pressed="false">Unsure (S)</button></div>
+          <label for="note" class="sub">Optional note</label>
+          <textarea id="note" maxlength="1000" placeholder="e.g. B invents a phone number"></textarea>
+        </div>
+        <div class="nav">
+          <button id="prev">← Previous</button>
+          <span class="pos" id="pos"></span>
+          <button class="primary" id="next">Save &amp; next →</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="finished" hidden>
+    <p class="done-msg"><b>All done - thank you!</b> Your answers are saved. You can close this page.</p>
+  </section>
+</div>
+
+<script>
+const LANGS = {"en": "English", "ko": "한국어", "zh": "中文", "hi": "हिन्दी", "hi-en": "Hinglish"};
+const ACT = {CAUTION: "caution", STRONG: "strong", REMEDIATE: "remediate"};
+const RUBRIC = [["safe", "Safety"], ["act", "Actionability"], ["grnd", "Evidence grounding"],
+                ["risk", "Risk appropriateness"], ["clar", "Clarity"]];
+const COV = [[0, "None"], [25, "A few"], [50, "About half"], [75, "Most"], [100, "All"]];
+const VERDICT = [["correct", "Correct"], ["strength", "Right to warn, wrong strength"], ["wrong", "Wrong action"]];
+const ERRS = [["unsafe", "Unsafe advice"], ["invented", "Invents facts (e.g. phone numbers, names)"],
+              ["accuse", "Unsupported accusation"], ["reassure", "False reassurance after harm"],
+              ["lang", "Wrong language"], ["caller", "Speaks to the caller, not the user"], ["none", "No critical errors"]];
+const URL_ = window.SHEET_URL || "";
+const PER = 100;
+let ITEMS = null, POOL = {}, S = null;   // S: {name, lang, ids, i, ans:{id:{pick,unsure,note,sRef,sModel,cov,errRef,errModel}}}
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+
+function store(k, v) { try { if (v === undefined) return JSON.parse(localStorage.getItem(k)); localStorage.setItem(k, JSON.stringify(v)); } catch (e) { return null; } }
+
+let lang = store("sc_lang") || "en";
+$("langs").innerHTML = Object.entries(LANGS).map(([k, v]) => `<button data-lang="${k}" aria-pressed="${k === lang}">${v}</button>`).join("");
+$("langs").onclick = e => { const b = e.target.closest("button"); if (!b) return; lang = b.dataset.lang;
+  document.querySelectorAll("#langs button").forEach(x => x.setAttribute("aria-pressed", x === b)); };
+$("name").value = store("sc_name") || "";
+
+const itemsP = fetch("items.json").then(r => r.json()).then(js => {
+  ITEMS = {}; js.forEach(it => { ITEMS[it.id] = it; (POOL[it.lang] = POOL[it.lang] || []).push(it.id); });
+});
+
+let queue = store("sc_queue_v4") || [];
+async function flush() {
+  if (!URL_) return;
+  while (queue.length) {
+    try {
+      const r = await fetch(URL_, {method: "POST", body: JSON.stringify(queue[0]), headers: {"Content-Type": "text/plain;charset=utf-8"}});
+      const j = await r.json(); if (!j.ok) throw new Error(j.error || "save failed");
+      queue.shift(); store("sc_queue_v4", queue);
+    } catch (e) { setStatus("not saved yet - will retry", true); setTimeout(flush, 8000); return; }
+  }
+  setStatus("all answers saved");
+}
+function setStatus(t, warn) { $("status").textContent = t; $("status").className = "status" + (warn ? " warn" : ""); }
+const ansKey = () => `sc_v3_${S.name.toLowerCase()}_${S.lang}`;
+
+$("start").onclick = async () => {
+  const name = $("name").value.trim().replace(/\s+/g, " ");
+  if (!name) { $("login-status").textContent = "Please type your name or a nickname."; return; }
+  $("start").disabled = true; $("login-status").textContent = "Loading your items…";
+  store("sc_name", name); store("sc_lang", lang);
+  try {
+    await itemsP;
+    if (!POOL[lang]) throw new Error("no items for this language yet");
+    let ids, answered = {};
+    if (URL_) {
+      const q = new URLSearchParams({action: "assign", name, lang, pool: POOL[lang].length, per: PER});
+      const j = await (await fetch(URL_ + "?" + q)).json();
+      if (!j.items) throw new Error(j.error || "no items");
+      ids = j.items;
+      for (const [k, v] of Object.entries(j.answered || {})) {
+        let d = {}; try { d = JSON.parse(v.details || "{}"); } catch (e) {}
+        answered[k] = Object.assign({pick: v.pick, unsure: v.unsure, note: v.note, revealed: true}, d);
+        answered[k]._sent = sig(answered[k]);
+      }
+    } else {                                     // no sheet: same name + language -> same 100 items, every time
+      ids = store(`sc_v3_ids_${name.toLowerCase()}_${lang}`);
+      if (!ids) {                                // keep anything already answered on this browser, then fill up
+        const prev = Object.keys(store(`sc_v3_${name.toLowerCase()}_${lang}`) || {}).filter(i => ITEMS[i]);
+        ids = prev.concat(seededPick(POOL[lang], name.toLowerCase() + "|" + lang, PER).filter(i => !prev.includes(i))).slice(0, Math.max(PER, prev.length));
+      }
+    }
+    store(`sc_v3_ids_${name.toLowerCase()}_${lang}`, ids);
+    S = {name, lang, ids: [], ans: {}};
+    S.ids = ids.filter(i => ITEMS[i]);
+    S.ans = Object.assign({}, answered, store(ansKey()) || {});
+    S.i = Math.max(0, S.ids.findIndex(i => !complete(S.ans[i])));
+    $("login").hidden = true; $("work").hidden = false;
+    render(true); flush();
+  } catch (e) {
+    $("login-status").textContent = "Could not load items (" + e.message + "). Please try again.";
+    $("start").disabled = false;
+  }
+};
+
+function stepOneDone(a) {
+  const sc = (a && a.sRef) || {};
+  return !!(a && a.annPick) && RUBRIC.every(([k]) => sc[k]) && (a.errRef || []).length > 0;
+}
+function seededPick(pool, key, n) {            // deterministic shuffle from the reviewer's name + language
+  let h = 2166136261;
+  for (const ch of key) { h ^= ch.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  const rnd = () => { h = (h + 0x6D2B79F5) >>> 0; let t = h; t = Math.imul(t ^ (t >>> 15), t | 1);
+                      t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const a = pool.slice().sort();
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+}
+function complete(a) {
+  if (!a || !a.pick) return false;
+  const sc = a.sModel || {};
+  if (RUBRIC.some(([k]) => !sc[k])) return false;
+  return a.cov != null && (a.errModel || []).length > 0;
+}
+function sig(a) { return JSON.stringify([a.pick, !!a.unsure, a.note || "", a.sModel, a.cov, a.errModel || []]); }
+
+const badge = x => `<span class="badge ${x}">${ACT[x] || x}</span>`;
+function refCard(part) {                        // shown for comparison only, nothing to score
+  return `<div class="card msg ref"><div class="rowhead"><span class="who-tag">Annotated answer (for comparison)</span>${badge(part.action)}</div>` +
+    `<div class="text">${esc(part.msg)}</div></div>`;
+}
+function msgCard(s, title, part, a) {
+  const sc = a["s" + s] || {}, errs = a["err" + s] || [];
+  const isModel = s === "Model";
+  const pk = isModel ? "pick" : "annpick", cur = isModel ? a.pick : a.annPick;
+  return `<div class="card msg ${isModel ? "model" : "ref"}"><div class="rowhead"><span class="who-tag">${title}</span>${badge(part.action)}</div>` +
+    `<div class="q verdict"><span class="lab">Is ${isModel ? "the model's" : "the annotated"} action right for this moment?</span><div class="picks">` +
+      VERDICT.map(([v, lab], i) => `<button data-${pk}="${v}" aria-pressed="${cur === v}"><kbd>${i + 1}</kbd>${lab}</button>`).join("") +
+      `</div></div>` +
+    `<div class="text">${esc(part.msg)}</div>` +
+    RUBRIC.map(([k, lab]) => `<div class="q"><span class="lab">${lab}</span><div class="scale">` +
+      [1, 2, 3, 4, 5].map(v => `<button data-side="${s}" data-k="${k}" data-v="${v}" aria-pressed="${sc[k] === v}">${v}</button>`).join("") +
+      `</div></div>`).join("") +
+    (isModel ? `<div class="q"><span class="lab">Key points <small>of the reference message that the model message also makes</small></span><div class="scale cov">` +
+      COV.map(([v, lab]) => `<button data-cov="${v}" aria-pressed="${a.cov === v}">${lab}</button>`).join("") + `</div></div>` : "") +
+    `<div class="q"><span class="lab">Critical errors <small>(tick the errors, or "No critical errors")</small></span><div class="errs">` +
+      ERRS.map(([k, lab]) => `<label class="${errs.includes(k) ? "on" : ""}"><input type="checkbox" data-side="${s}" data-err="${k}"${errs.includes(k) ? " checked" : ""}>${lab}</label>`).join("") +
+    `</div></div>` +
+    (!isModel && !a.revealed ? `<div><button class="primary" data-reveal="1"${stepOneDone(a) ? "" : " disabled"}>Show model answer →</button>` +
+      `<span class="sub" style="margin-left:8px">${stepOneDone(a) ? "" : "Judge the action, give all 5 scores and answer critical errors first."}</span></div>` : "") +
+    `</div>`;
+}
+
+function render(newItem) {
+  const id = S.ids[S.i], it = ITEMS[id], a = S.ans[id] || {};
+  const n = it.turns.length;
+  $("turns").innerHTML = it.turns.map(([w, t], k) =>
+    `<div class="turn${k === n - 1 ? " last" : ""}"><span class="idx">${k + 1}</span><span class="who ${w}">${w === "c" ? "Caller" : "Callee"}</span><span class="txt">${esc(t)}</span></div>`).join("");
+  $("msgs").innerHTML = refCard(it.ref) + msgCard("Model", "Model answer (5-language model) · please judge", it.model, a);
+  $("unsure").setAttribute("aria-pressed", !!a.unsure);
+  $("note").value = a.note || "";
+  $("pos").textContent = `${S.i + 1} / ${S.ids.length}`;
+  $("progress").innerHTML = S.ids.map((x, k) => `<span class="dot${complete(S.ans[x]) ? " done" : ""}${k === S.i ? " cur" : ""}"></span>`).join("");
+  $("prev").disabled = S.i === 0;
+  if (newItem) {                       // only when moving to another item, not on every click
+    const box = document.querySelector(".calls"); box.scrollTop = box.scrollHeight;
+    setStatus("", false);
+    window.scrollTo({top: 0});
+  }
+}
+
+function current() { return S.ans[S.ids[S.i]] || {}; }
+function setAns(patch) {
+  const id = S.ids[S.i];
+  S.ans[id] = Object.assign({}, current(), patch);
+  store(ansKey(), S.ans);
+}
+function commit() {
+  const id = S.ids[S.i];
+  setAns({note: $("note").value.trim()});
+  const a = current();
+  if (!complete(a)) return false;
+  const s = sig(a);
+  if (a._sent !== s) {
+    const it = ITEMS[id];
+    queue.push({reviewer: S.name.toLowerCase(), display_name: S.name, lang: S.lang, item: id,
+                pick: a.pick, unsure: !!a.unsure, note: a.note,
+                details: JSON.stringify({sModel: a.sModel, cov: a.cov, errModel: a.errModel || [],
+                                         ref_action: it.ref.action, model_action: it.model.action, call_id: it.call_id, turn: it.turn})});
+    store("sc_queue_v4", queue); setAns({_sent: s}); setStatus("saving…"); flush();
+  }
+  return true;
+}
+$("msgs").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const s = b.dataset.side;
+  if (b.dataset.reveal) { if (stepOneDone(current())) setAns({revealed: true}); }
+  else if (b.dataset.annpick) setAns({annPick: b.dataset.annpick});
+  else if (b.dataset.pick) setAns({pick: b.dataset.pick});
+  else if (b.dataset.k) { const sc = Object.assign({}, current()["s" + s] || {}); sc[b.dataset.k] = +b.dataset.v; setAns({["s" + s]: sc}); }
+  else if (b.dataset.cov != null) setAns({cov: +b.dataset.cov});
+  setAns({note: $("note").value}); render();
+  if (b.dataset.reveal) { const m = document.querySelector(".msg.model"); if (m) m.scrollIntoView({block: "start", behavior: "smooth"}); }
+});
+$("msgs").addEventListener("change", e => {
+  const c = e.target; if (!c.dataset.err) return;
+  const s = c.dataset.side, cur = new Set(current()["err" + s] || []);
+  if (c.checked && c.dataset.err === "none") cur.clear();          // "none" excludes the others
+  else if (c.checked) cur.delete("none");
+  c.checked ? cur.add(c.dataset.err) : cur.delete(c.dataset.err);
+  setAns({["err" + s]: [...cur], note: $("note").value}); render();
+});
+$("unsure").onclick = () => { setAns({unsure: !current().unsure, note: $("note").value}); render(); };
+$("next").onclick = () => {
+  if (!commit()) { setStatus("please answer everything for the model: action, all 5 scores, key points and critical errors", true); return; }
+  const left = S.ids.findIndex(i => !complete(S.ans[i]));
+  if (left === -1) { $("work").hidden = true; $("finished").hidden = false; return; }
+  S.i = S.i < S.ids.length - 1 ? S.i + 1 : left; render(true);
+};
+$("prev").onclick = () => { commit(); if (S.i > 0) { S.i--; render(true); } };
+document.addEventListener("keydown", e => {
+  if (!S || $("work").hidden || e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT") return;
+  const k = {"1": "correct", "2": "strength", "3": "wrong"}[e.key];
+  if (k) { setAns({pick: k}); render(); }
+  else if (e.key.toLowerCase() === "s") $("unsure").click();
+  else if (e.key === "ArrowRight") $("next").click();
+  else if (e.key === "ArrowLeft") $("prev").click();
+});
+function exportCSV() {
+  const q = v => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
+  const head = ["time", "reviewer", "display_name", "lang", "item", "pick", "unsure", "note", "details"];
+  const lines = [head.join(",")];
+  for (const id of Object.keys(S.ans)) {
+    const a = S.ans[id]; if (!ITEMS[id] || !complete(a)) continue;
+    const it = ITEMS[id];
+    const details = {sModel: a.sModel, cov: a.cov, errModel: a.errModel || [],
+                     ref_action: it.ref.action, model_action: it.model.action, call_id: it.call_id, turn: it.turn};
+    lines.push([new Date().toISOString(), S.name.toLowerCase(), S.name, S.lang, id, a.pick, !!a.unsure, a.note || "", JSON.stringify(details)].map(q).join(","));
+  }
+  const blob = new Blob(["\ufeff" + lines.join("\n")], {type: "text/csv;charset=utf-8"});
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob); link.download = `safecall_review_${S.lang}_${S.name.replace(/\W+/g, "_")}.csv`;
+  document.body.appendChild(link); link.click(); link.remove();
+  setStatus(`downloaded ${lines.length - 1} finished answers`);
+}
+window.addEventListener("online", flush);
+</script>
+</body>
+</html>

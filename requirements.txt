@@ -21,3 +21,4 @@ setuptools>=77.0.3,<81.0.0
 # mutagen
 # librosa
 # soundfile
+zhconv==1.4.3   # asr_verify.py: Traditional->Simplified before scoring zh
