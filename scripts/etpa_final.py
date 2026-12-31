@@ -240,7 +240,8 @@ class FinalETPA:
             with torch.inference_mode():
                 # eos given explicitly: this checkpoint's generation_config has none,
                 # and without it generation runs past the end of the advice
-                gen = m.generate(**inp, max_new_tokens=64, do_sample=False,
+                gen = m.generate(**inp, max_new_tokens=320,   # was 64: cut every Hindi message (median 136 tokens)
+                                 do_sample=False,
                                  eos_token_id=self.eos, pad_token_id=self.eos,
                                  streamer=_TokenTap(on_token) if on_token else None)
         finally:
