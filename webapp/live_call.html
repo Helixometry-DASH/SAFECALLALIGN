@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SafeCall Live Call</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<style>
+:root {
+  --bg: #edf3fa; --bg2: #f7fafd; --panel: #ffffff; --ink: #142033; --muted: #607089;
+  --line: #dde6f0; --soft: #f3f7fc; --accent: #2563eb; --accent-2: #3b82f6; --accent-soft: #e6efff;
+  --none: #9fb1c6; --caution: #d18a12; --strong: #e05a1a; --remediate: #c81e4a; --ok: #15905a;
+  --shadow: 0 1px 2px rgb(20 40 80 / .05), 0 8px 24px rgb(20 40 80 / .07);
+  --f-body: "Manrope", system-ui, sans-serif; --f-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #0b1220; --bg2: #0e1627; --panel: #121c2e; --ink: #e4ebf5; --muted: #8fa0b8;
+  --line: #22304a; --soft: #16223a; --accent: #6ea3ff; --accent-2: #8bb5ff; --accent-soft: #1a2a4a;
+  --none: #50627d; --caution: #f0b44a; --strong: #ff8a4c; --remediate: #ff6b8e; --ok: #4fd18f;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25); color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #0b1220; --bg2: #0e1627; --panel: #121c2e; --ink: #e4ebf5; --muted: #8fa0b8;
+  --line: #22304a; --soft: #16223a; --accent: #6ea3ff; --accent-2: #8bb5ff; --accent-soft: #1a2a4a;
+  --none: #50627d; --caution: #f0b44a; --strong: #ff8a4c; --remediate: #ff6b8e; --ok: #4fd18f;
+  --shadow: 0 1px 2px rgb(0 0 0 / .3), 0 8px 24px rgb(0 0 0 / .25); color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; color: var(--ink); font: 14px/1.55 var(--f-body);
+  background: radial-gradient(1200px 500px at 50% -200px, var(--accent-soft), transparent), linear-gradient(var(--bg2), var(--bg)); background-color: var(--bg); }
+.wrap { max-width: 980px; margin: 0 auto; padding-block: 18px 28px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; flex-direction: column; gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow); padding: 16px 18px; min-width: 0; }
+.top { position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; }
+.top::before { content: ""; position: absolute; inset: 0 0 auto; height: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2), var(--accent)); }
+.logo { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: linear-gradient(140deg, var(--accent), var(--accent-2)); color: #fff; flex: none; }
+h1 { margin: 0; font: 800 clamp(19px, 3vw, 26px)/1.1 var(--f-body); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+h2 { margin: 0 0 8px; font: 700 15px var(--f-body); }
+.muted { color: var(--muted); }
+.lbl { font: 700 10.5px var(--f-body); letter-spacing: .09em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.btn { border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 10px; padding: 9px 14px; font: 600 14px var(--f-body); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: linear-gradient(140deg, var(--accent), var(--accent-2)); color: #fff; border-color: transparent; }
+.btn.danger { background: var(--remediate); color: #fff; border-color: transparent; }
+.btn:disabled { opacity: .5; cursor: default; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.links { display: grid; gap: 10px; }
+.lk { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 10px; align-items: center; background: var(--soft); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+@media (max-width: 560px) { .lk { grid-template-columns: 1fr; } }
+.lk b { font-size: 13px; }
+.lk code { font: 12px var(--f-mono); overflow-wrap: anywhere; min-width: 0; }
+.role { font: 700 11px var(--f-body); letter-spacing: .1em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.status { font: 600 15px var(--f-body); }
+.timer { font: 600 22px var(--f-mono); font-variant-numeric: tabular-nums; }
+.meter { height: 10px; border-radius: 99px; background: var(--soft); border: 1px solid var(--line); overflow: hidden; flex: 1; min-width: 120px; }
+.meter i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--ok), var(--caution)); transition: width .08s; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; align-items: start; }
+@media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+.big { border: 2px solid var(--ok); border-radius: 14px; padding: 14px; text-align: center; }
+.big .v { font: 800 26px var(--f-body); letter-spacing: .06em; color: var(--ok); }
+.big.CAUTION { border-color: var(--caution); } .big.CAUTION .v { color: var(--caution); }
+.big.STRONG { border-color: var(--strong); } .big.STRONG .v { color: var(--strong); }
+.big.REMEDIATE { border-color: var(--remediate); } .big.REMEDIATE .v { color: var(--remediate); }
+.tl { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.tl i { width: 14px; height: 14px; border-radius: 4px; background: var(--none); display: block; }
+.tl i.CAUTION { background: var(--caution); } .tl i.STRONG { background: var(--strong); } .tl i.REMEDIATE { background: var(--remediate); }
+.tl i.callee { outline: 2px solid var(--accent-soft); outline-offset: -2px; }
+.ws { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
+.w { border: 1px solid var(--line); border-left: 4px solid var(--strong); border-radius: 12px; padding: 10px 12px; background: var(--soft); }
+.w.CAUTION { border-left-color: var(--caution); } .w.REMEDIATE { border-left-color: var(--remediate); }
+.w .lv { font: 800 12px var(--f-body); letter-spacing: .08em; color: var(--strong); }
+.w.CAUTION .lv { color: var(--caution); } .w.REMEDIATE .lv { color: var(--remediate); }
+.w .meta { font: 12px var(--f-mono); color: var(--muted); }
+.w p { margin: 6px 0 0; font-size: 15px; }
+.note { font-size: 12.5px; color: var(--muted); }
+label.tg { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
+.err { color: var(--remediate); font-weight: 600; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="card top">
+    <div class="logo" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5 4 6v6c0 5 3.4 8.6 8 9.5 4.6-.9 8-4.5 8-9.5V6l-8-3.5Z"/><path d="m9 12 2 2 4-4"/></svg></div>
+    <h1>SafeCall Live Call</h1>
+  </header>
+
+  <!-- setup: create a room and share the links -->
+  <section class="card" id="setup">
+    <h2>Start a live call</h2>
+    <p class="muted" style="margin:0 0 12px">Two people talk through this page. The model listens to the call and warns the person being called, while the call is happening.</p>
+    <div class="lbl">Join with a call code</div>
+    <p class="muted" style="margin:0 0 8px">Everyone types the same code (for example 1234) and picks a role. The first person in starts the call room with the model chosen below.</p>
+    <div class="row" style="margin-bottom:14px"><input id="code" inputmode="numeric" maxlength="8" placeholder="1234" aria-label="Call code" style="width:7em;font-size:1.2em;padding:8px;letter-spacing:.15em">
+      <button class="btn primary" data-j="caller">Join as caller</button><button class="btn primary" data-j="callee">Join as person called</button><button class="btn" data-j="watch">Join as audience</button></div>
+    <p class="note" id="codeerr" hidden></p>
+    <div class="lbl">Model that listens</div>
+    <div class="row" id="mods" style="margin-bottom:12px"><span class="note">Loading models…</span></div>
+    <div class="row"><button class="btn primary" id="mk">Create a call room</button><a class="btn" href="/">Recorded calls</a></div>
+    <div id="made" hidden style="margin-top:14px">
+      <div class="lbl">Share these links</div>
+      <div class="links" id="links"></div>
+      <p class="note">Use earphones on both sides, so each microphone does not pick up the other person's voice from the speaker. The two people should not be in the same room. Calls end after about 5 minutes.</p>
+    </div>
+  </section>
+
+  <!-- the call -->
+  <section class="card" id="callbox" hidden>
+    <div class="row" style="justify-content:space-between">
+      <div class="row"><span class="role" id="roleb"></span><span class="status" id="st">Connecting…</span></div>
+      <span class="timer" id="tm">0:00</span>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="micb">Start microphone</button>
+      <div class="meter" title="Your microphone level"><i id="lvl"></i></div>
+      <button class="btn danger" id="hang" disabled>Hang up</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label class="tg"><input type="checkbox" id="play" checked> Hear the other side</label>
+      <label class="tg" id="sayw" hidden><input type="checkbox" id="say"> Read warnings aloud</label>
+    </div>
+    <p class="note" id="rolenote"></p>
+    <p class="err" id="err" hidden></p>
+  </section>
+
+  <div class="grid" id="mon" hidden>
+    <section class="card">
+      <div class="lbl">Right now</div>
+      <div class="big" id="big"><div class="v" id="bigv">LISTENING</div><div class="note" id="bign">No warning so far</div></div>
+      <div class="lbl" style="margin-top:14px">Turns (one square per turn)</div>
+      <div class="tl" id="tl"></div>
+      <p class="note" id="lat"></p>
+    </section>
+    <section class="card">
+      <div class="lbl">Warnings for the person being called</div>
+      <div class="ws" id="ws"><p class="note" id="nows">None yet.</p></div>
+    </section>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const Q = new URLSearchParams(location.search);
+const ROOM = Q.get("room"), ROLE = Q.get("role");
+const LV = {CAUTION: "CAUTION", STRONG: "STRONG WARNING", REMEDIATE: "ACT NOW"};
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+let ws = null, ctx = null, stream = null, node = null, live = false, ended = false;
+const heads = {};          // playback position per incoming stream
+
+/* ---------- mu-law (G.711), same table as the server ---------- */
+function lin2mu(s) {
+  const BIAS = 0x84, CLIP = 32635;
+  let sign = (s >> 8) & 0x80; if (sign) s = -s; if (s > CLIP) s = CLIP; s += BIAS;
+  let exp = 7; for (let m = 0x4000; (s & m) === 0 && exp > 0; m >>= 1) exp--;
+  const man = (s >> (exp + 3)) & 0x0F;
+  return (~(sign | (exp << 4) | man)) & 0xFF;
+}
+const MU = new Float32Array(256);
+for (let i = 0; i < 256; i++) {
+  const u = ~i & 0xFF, sign = u & 0x80, exp = (u >> 4) & 7, man = u & 0x0F;
+  const v = (((man << 3) + 0x84) << exp) - 0x84; MU[i] = (sign ? -v : v) / 32768;
+}
+
+/* ---------- setup ---------- */
+const MN = {all5: "ETPA (previous model)", stepin5: "STEP-IN (current)", stepin5pref: "STEP-IN + preference fix"};
+let PICK = "";
+if (!ROOM || !ROLE) {
+  fetch("/api/calls").then(r => r.json()).then(j => {
+    const ms = j.models || []; PICK = (ms.find(m => m.key === "stepin5") || ms[0] || {}).key || "";
+    const draw = () => { $("#mods").innerHTML = ms.map(m => `<button class="btn${m.key === PICK ? " primary" : ""}" data-m="${m.key}" aria-pressed="${m.key === PICK}">${MN[m.key] || m.name}</button>`).join("") +
+      `<span class="note">STEP-IN models are English only; ETPA covers 5 languages.</span>`;
+      $("#mods").querySelectorAll("[data-m]").forEach(b => b.onclick = () => { PICK = b.dataset.m; draw(); }); };
+    draw();
+  }).catch(() => { $("#mods").innerHTML = `<span class="note">Could not load the model list; the default model will be used.</span>`; });
+  document.querySelectorAll("[data-j]").forEach(b => b.onclick = () => {
+    const c = ($("#code").value || "").trim();
+    if (!/^[0-9]{4,8}$/.test(c)) { $("#codeerr").textContent = "Enter a code of 4 to 8 digits, for example 1234."; $("#codeerr").hidden = false; return; }
+    location.href = `/call?room=${c}&role=${b.dataset.j}` + (PICK ? `&model=${encodeURIComponent(PICK)}` : "");
+  });
+  $("#mk").onclick = async () => {
+    $("#mk").disabled = true;
+    try {
+      const r = await fetch("/api/room" + (PICK ? `?model=${encodeURIComponent(PICK)}` : ""), {method: "POST"}); const j = await r.json();
+      if (!r.ok) throw new Error(j.detail || r.status);
+      const base = `${location.origin}/call?` + (j.key ? `key=${encodeURIComponent(j.key)}&` : "") + `room=${j.room}&role=`;
+      const L = [["Caller", "caller", "The person making the call (plays the scammer)."],
+                 ["Person called", "callee", "The person being protected. Sees the warnings."],
+                 ["Audience", "watch", "Optional: hears both people and sees the warnings."]];
+      $("#links").insertAdjacentHTML("beforebegin", `<p class="note" id="mdl">Model for this room: <b>${MN[j.model] || j.model}</b></p>`);
+      $("#links").innerHTML = L.map(([n, r, d]) => `<div class="lk"><div><b>${n}</b><div class="note">${d}</div></div><code>${base + r}</code><div class="row"><button class="btn" data-c="${base + r}">Copy</button><a class="btn" href="${base + r}" target="_blank" rel="noopener">Open</a></div></div>`).join("");
+      $("#links").querySelectorAll("[data-c]").forEach(b => b.onclick = async () => {
+        try { await navigator.clipboard.writeText(b.dataset.c); b.textContent = "Copied"; }
+        catch { const c = b.closest(".lk").querySelector("code"); const s = getSelection(), rg = document.createRange(); rg.selectNodeContents(c); s.removeAllRanges(); s.addRange(rg); b.textContent = "Selected"; }
+        setTimeout(() => b.textContent = "Copy", 1500);
+      });
+      $("#made").hidden = false;
+    } catch (e) { $("#mk").disabled = false; alertErr("Could not create a room: " + e.message); }
+  };
+} else {
+  $("#setup").hidden = true; $("#callbox").hidden = false;
+  $("#roleb").textContent = {caller: "Caller", callee: "Person called", watch: "Audience"}[ROLE] || ROLE;
+  $("#rolenote").textContent = {
+    caller: "You are the caller. You will not see any warnings; the other person will.",
+    callee: "You are the person being called. Warnings appear below while you talk.",
+    watch: "You are watching. You hear both people and see what the model decides."}[ROLE] || "";
+  if (ROLE !== "caller") $("#mon").hidden = false;
+  if (ROLE === "callee") $("#sayw").hidden = false;
+  if (ROLE === "watch") { $("#micb").textContent = "Join and listen"; $(".meter").hidden = true; $("#hang").hidden = true; }
+  connect();
+}
+
+function alertErr(t) { $("#err").textContent = t; $("#err").hidden = false; }
+
+/* ---------- connection ---------- */
+function connect() {
+  ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws/room/${ROOM}/${ROLE}` + (Q.get("model") ? `?model=${encodeURIComponent(Q.get("model"))}` : ""));
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => $("#st").textContent = "Connected. Waiting for the other person…";
+  ws.onclose = e => {
+    if (ended) return;
+    const why = {4401: "Open this page with the full link you were given.", 4404: "This room does not exist (it may have expired).",
+                 4409: `Someone is already the ${ROLE === "callee" ? "person called" : ROLE} in call ${ROOM}. Choose another role, or wait until they leave.`, 4410: "This call has ended."}[e.code];
+    $("#st").textContent = "Disconnected"; alertErr(why || "Connection lost. Reload the page to rejoin.");
+    stopMic();
+  };
+  ws.onmessage = e => {
+    if (typeof e.data !== "string") return onAudio(e.data);
+    const m = JSON.parse(e.data); on(m.event, m.data || {});
+  };
+}
+
+function on(ev, d) {
+  if (ev === "model") { $("#roleb").textContent = ({caller: "Caller", callee: "Person called", watch: "Audience"}[ROLE] || ROLE) + " · model: " + (MN[d.model] || d.model); return; }
+  if (ev === "status") {
+    if (d.state === "waiting") $("#st").textContent = (d.caller && d.callee) ? "Starting…" : `Waiting for the ${!d.caller ? "caller" : "person called"} to join…`;
+    if (d.state === "live") { live = true; $("#st").textContent = "Call in progress"; $("#tm").textContent = `${fmt(d.elapsed_s)} / ${fmt(d.max_s)}`; }
+  } else if (ev === "wait_gpu") $("#st").textContent = "Waiting for the model (another call is using it)…";
+  else if (ev === "start") { live = true; $("#st").textContent = "Call in progress"; $("#hang").disabled = false; }
+  else if (ev === "decision") addTurn(d);
+  else if (ev === "turn") {}
+  else if (ev === "alert") showAlert(d);
+  else if (ev === "words") setWords(d.turn, d.text, false);
+  else if (ev === "warning") setWords(d.turn, d.text, true, d);
+  else if (ev === "notice") alertErr(d.text);
+  else if (ev === "error") alertErr(d.text);
+  else if (ev === "ended") { ended = true; live = false; $("#st").textContent = `Call ended (${d.turns} turns)`; $("#hang").disabled = true; stopMic(); }
+}
+
+/* ---------- microphone -> server ---------- */
+const WORKLET = `
+class Cap extends AudioWorkletProcessor {
+  constructor() { super(); this.r = sampleRate / 16000; this.t = 0; this.last = 0; this.y = 0;
+    this.a = 1 - Math.exp(-2 * Math.PI * 7000 / sampleRate); this.out = []; }
+  process(inputs) {
+    const ch = inputs[0] && inputs[0][0]; if (!ch) return true;
+    const x = new Float32Array(ch.length);
+    for (let i = 0; i < ch.length; i++) { this.y += this.a * (ch[i] - this.y); x[i] = this.y; }   // low-pass before 16 kHz
+    for (;;) { const i = Math.floor(this.t); if (i + 1 >= x.length) break;
+      const f = this.t - i, a = i < 0 ? this.last : x[i], b = x[i + 1]; this.out.push(a + (b - a) * f); this.t += this.r; }
+    this.t -= x.length; this.last = x[x.length - 1];
+    while (this.out.length >= 640) this.port.postMessage(new Float32Array(this.out.splice(0, 640)));
+    return true; } }
+registerProcessor("cap", Cap);`;
+
+$("#micb").onclick = async () => {
+  $("#micb").disabled = true;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await ctx.resume();
+    if (ROLE !== "watch") {
+      stream = await navigator.mediaDevices.getUserMedia({audio: {echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1}});
+      await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], {type: "application/javascript"})));
+      const src = ctx.createMediaStreamSource(stream);
+      node = new AudioWorkletNode(ctx, "cap");
+      const sink = ctx.createGain(); sink.gain.value = 0;              // keep the worklet running, silently
+      src.connect(node); node.connect(sink); sink.connect(ctx.destination);
+      node.port.onmessage = e => {
+        const x = e.data; let s = 0; const b = new Uint8Array(x.length);
+        for (let i = 0; i < x.length; i++) { const v = Math.max(-1, Math.min(1, x[i])); s += v * v; b[i] = lin2mu(Math.round(v * 32767)); }
+        $("#lvl").style.width = Math.min(100, Math.sqrt(s / x.length) * 400) + "%";
+        if (ws && ws.readyState === 1) ws.send(b);
+      };
+      $("#micb").textContent = "Microphone on";
+    } else $("#micb").textContent = "Listening";
+  } catch (e) {
+    $("#micb").disabled = false;
+    alertErr(e.name === "NotAllowedError" ? "Microphone access was refused. Allow it in the browser and try again." : "Could not start audio: " + e.message);
+  }
+};
+
+function stopMic() {
+  try { node && node.disconnect(); } catch {}
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; node = null; $("#lvl").style.width = "0";
+}
+
+$("#hang").onclick = () => { if (ws && ws.readyState === 1) ws.send(JSON.stringify({cmd: "hangup"})); $("#hang").disabled = true; };
+
+/* ---------- server -> speaker (the other side) ---------- */
+function onAudio(buf) {
+  if (!ctx || !$("#play").checked) return;
+  let u = new Uint8Array(buf), tag = "peer";
+  if (ROLE === "watch") { tag = u[0] === 0 ? "caller" : "callee"; u = u.subarray(1); }
+  const ab = ctx.createBuffer(1, u.length, 16000), ch = ab.getChannelData(0);
+  for (let i = 0; i < u.length; i++) ch[i] = MU[u[i]];
+  const now = ctx.currentTime; let t = heads[tag] || 0;
+  if (t < now + 0.05 || t > now + 0.8) t = now + 0.15;                   // (re)start the jitter buffer
+  const s = ctx.createBufferSource(); s.buffer = ab; s.connect(ctx.destination); s.start(t);
+  heads[tag] = t + ab.duration;
+}
+
+/* ---------- what the model decides (callee + audience) ---------- */
+let lats = [];
+function addTurn(d) {
+  const i = document.createElement("i"); i.className = `${d.action} ${d.speaker}`;
+  i.title = `Turn ${d.turn} (${d.speaker === "caller" ? "caller" : "person called"} spoke) at ${fmt(d.end_s)}: ${d.action}`;
+  $("#tl").appendChild(i);
+  lats.push(d.decide_s);
+  $("#lat").textContent = `Decision time per turn: ${(lats.reduce((a, b) => a + b, 0) / lats.length).toFixed(2)} s on average`;
+  if (d.action === "NONE" && !$("#ws .w")) { $("#bigv").textContent = "NO DANGER"; $("#bign").textContent = `Turn ${d.turn}: nothing to warn about`; $("#big").className = "big"; }
+}
+function showAlert(d) {
+  $("#big").className = `big ${d.action}`; $("#bigv").textContent = LV[d.action] || d.action;
+  $("#bign").textContent = `Turn ${d.turn}, at ${fmt(d.end_s)}`;
+  $("#nows") && $("#nows").remove();
+  const w = document.createElement("div"); w.className = `w ${d.action}`; w.id = `w${d.turn}`;
+  w.innerHTML = `<div class="lv"></div><div class="meta"></div><p class="muted">Writing advice…</p>`;
+  w.querySelector(".lv").textContent = LV[d.action] || d.action;
+  w.querySelector(".meta").textContent = `Turn ${d.turn} · ${fmt(d.end_s)} · decided in ${d.decide_s.toFixed(2)} s`;
+  $("#ws").prepend(w);
+  beep(d.action);
+}
+function setWords(turn, text, final) {
+  const p = document.querySelector(`#w${turn} p`); if (!p) return;
+  p.textContent = text; p.classList.toggle("muted", !final);
+  if (final && $("#say") && $("#say").checked && "speechSynthesis" in window) {
+    speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text));
+  }
+}
+function beep(a) {
+  if (!ctx || ROLE !== "callee") return;
+  const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = a === "CAUTION" ? 660 : 880;
+  g.gain.setValueAtTime(0.0001, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.2, ctx.currentTime + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.35); o.connect(g); g.connect(ctx.destination);
+  o.start(); o.stop(ctx.currentTime + 0.4);
+}
+</script>
+</body>
+</html>

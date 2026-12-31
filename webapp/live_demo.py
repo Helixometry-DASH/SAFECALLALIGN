@@ -53,9 +53,10 @@ MAX_UPLOAD_BYTES = 80 * 1024 * 1024
 MAX_UPLOAD_S = 300
 KEEP_UPLOADS = 20
 LANG_NAME = {"en": "English", "ko": "Korean", "zh": "Chinese", "hi": "Hindi", "hi-en": "Hinglish",
-             "all": "English + Korean + Chinese", "all5": "5-language ETPA model", "stepin": "STEP-IN (new, English)"}
+             "all": "English + Korean + Chinese", "all5": "5-language ETPA model", "stepin": "STEP-IN (new, English)",
+             "stepin5": "STEP-IN (current: TIPO-E2E)", "stepin5pref": "STEP-IN + preference fix"}
 ALL_LANGS = ["en", "ko", "zh", "hi", "hi-en"]
-MODEL_LANGS = {"all": ["en", "ko", "zh"], "all5": ALL_LANGS, "stepin": ["en"]}
+MODEL_LANGS = {"all": ["en", "ko", "zh"], "all5": ALL_LANGS, "stepin": ["en"], "stepin5": ["en"], "stepin5pref": ["en"]}
 
 
 class Models:
@@ -83,7 +84,11 @@ class Models:
         t = time.monotonic()
         path, _, dev = self.bundles[k].partition("@")
         dev = dev or "cuda:0"
-        if path.startswith("stepin:"):                 # STEP-IN v2: streaming student + TIPO head
+        if path.startswith("stepin5:"):                # STEP-IN v5: "stepin5:<perception ckpt>|<policy run>"
+            from stepin_live5 import StepInLive5
+            perc, _, pol = path[len("stepin5:"):].partition("|")
+            self.live[k] = StepInLive5.load(perc=perc, policy_run=pol, device=dev, mode=self.mode)
+        elif path.startswith("stepin:"):               # STEP-IN v2: streaming student + TIPO head
             from stepin_live import StepInLive
             self.live[k] = StepInLive.load(run=path[len("stepin:"):], device=dev, mode=self.mode)
         else:
@@ -139,6 +144,14 @@ def final_metrics(model, lang):
     """Numbers for a FINAL model on one language, only once it has been evaluated."""
     out = {}
     bundle = S["models"].bundles.get(model, "")
+    if bundle.startswith("stepin5:"):                   # v2 metric, calibrated (5% conformal), English test
+        run = os.path.join(HERE, bundle.partition("|")[2].partition("@")[0])
+        try:
+            m = json.load(open(os.path.join(run, "eval.json")))["test_calibrated"]
+            out["test"] = {"A_F1": m["A-F1"] / 100, "TIR": m["TIR"] / 100, "BCFAR": m["BCFAR"] / 100, "calls": 0}
+        except (OSError, ValueError, KeyError):
+            pass
+        return out
     if bundle.startswith("stepin:"):                    # v2 metric, calibrated (the deployed thresholds)
         run = os.path.join(HERE, bundle[len("stepin:"):].partition("@")[0])
         for sp, f, k in (("test", "eval.json", "test_calibrated"), ("test_unseen", "eval_test_unseen.json", "calibrated")):
@@ -178,6 +191,8 @@ def build_app():
     from sse_starlette.sse import EventSourceResponse
     import soundfile as sf
     app = FastAPI()
+    from starlette.middleware.gzip import GZipMiddleware          # small pages over slow tunnels
+    app.add_middleware(GZipMiddleware, minimum_size=1000)        # (never compresses event streams)
     gpu = asyncio.Lock()
     models = S["models"]
     key = S["key"]
@@ -189,7 +204,10 @@ def build_app():
             return await call_next(request)
         q = request.query_params.get("key")
         if q is not None and secrets.compare_digest(q, key):
-            r = RedirectResponse(request.url.path or "/", status_code=303)
+            from urllib.parse import urlencode
+            rest = urlencode([(k, v) for k, v in request.query_params.multi_items() if k != "key"])
+            r = RedirectResponse((request.url.path or "/") + ("?" + rest if rest else ""),
+                                 status_code=303)           # keep ?room=..&role=.. links
             r.set_cookie("safecall_key", key, httponly=True, samesite="lax",
                          secure=request.headers.get("x-forwarded-proto") == "https",
                          max_age=30 * 24 * 3600)
@@ -251,14 +269,43 @@ def build_app():
         return JSONResponse({"calls": S["index"], "models": ms, "metrics": met})
 
     @app.get("/api/audio/{cid}")
-    def audio(cid: str):
+    def audio(cid: str, request: Request):
         c = get_call(cid)
         if "_wav" in c:                       # an upload: serve exactly what the model hears
             import soundfile as sf
             b = io.BytesIO()
             sf.write(b, c["_wav"], 16000, format="WAV", subtype="PCM_16")
             return Response(b.getvalue(), media_type="audio/wav")
-        return FileResponse(c["_audio"], media_type="audio/flac")
+        return ranged(request, mp3_of(c["_audio"]), "audio/mpeg")
+
+    from functools import lru_cache
+
+    @lru_cache(maxsize=64)
+    def mp3_of(path):
+        """Listening copy for the viewer (~27 kbps MP3, ~5x smaller than FLAC). The model
+        never uses it: decisions read the original FLAC (c["_audio"]) on the server."""
+        import soundfile as sf
+        w, sr = sf.read(path, dtype="float32")
+        b = io.BytesIO()
+        sf.write(b, w, sr, format="MP3", subtype="MPEG_LAYER_III", compression_level=0.8)
+        return b.getvalue()
+
+    def ranged(request, data, mt):
+        """Serve bytes with HTTP Range support (Safari needs it for <audio>)."""
+        n, rg = len(data), request.headers.get("range", "")
+        h = {"accept-ranges": "bytes", "cache-control": "private, max-age=3600"}
+        if rg.startswith("bytes="):
+            a_, _, b_ = rg[6:].split(",")[0].partition("-")
+            try:
+                lo = int(a_) if a_ else max(0, n - int(b_))
+                hi = min(int(b_), n - 1) if (a_ and b_) else n - 1
+            except ValueError:
+                lo, hi = 0, n - 1
+            if lo >= n or lo > hi:
+                return Response(status_code=416, headers={"content-range": f"bytes */{n}"})
+            h["content-range"] = f"bytes {lo}-{hi}/{n}"
+            return Response(data[lo:hi + 1], status_code=206, media_type=mt, headers=h)
+        return Response(data, media_type=mt, headers=h)
 
     class Stop(Exception):
         pass
@@ -462,6 +509,38 @@ def build_app():
                                         "end_s": t["end_ms"] / 1000}
                                        for t in c["turns"] if t.get("end_ms")]})
 
+    sys.path.insert(0, os.path.join(HERE, "webapp"))
+    from live_call import add_routes                 # live two-person call: /call
+    add_routes(app, models, gpu, key, os.path.join(HERE, "webapp", "live_call.html"),
+               next(iter(models.bundles)))
+
+    idle_s = float(os.environ.get("SAFECALL_IDLE_EXIT", "0"))
+    last = [time.monotonic()]
+
+    @app.middleware("http")
+    async def note_activity(request, call_next):
+        last[0] = time.monotonic()
+        return await call_next(request)
+
+    async def watchdog():
+        """With SAFECALL_IDLE_EXIT=<seconds>: once a model is on the GPU and nobody has used
+        the demo for that long, exit, so the GPU is freed completely (a wrapper restarts
+        the server with nothing loaded; the next call loads the model again)."""
+        while True:
+            await asyncio.sleep(15)
+            now = time.monotonic()
+            in_room = any(any(r.socks[x] for x in r.socks) and r.state != "ended"
+                          for r in getattr(app.state, "live_rooms", {}).values())
+            if gpu.locked() or in_room:
+                last[0] = now
+            elif models.live and now - last[0] > idle_s:
+                print(f"[demo] idle {now - last[0]:.0f} s: exiting to free the GPU", flush=True)
+                os._exit(0)
+
+    if idle_s > 0:
+        @app.on_event("startup")
+        async def start_watchdog():
+            asyncio.get_running_loop().create_task(watchdog())
     return app
 
 
@@ -482,7 +561,7 @@ def main():
     S["key"] = access_key(a.key)
     bundles = dict(kv.split("=", 1) for kv in a.bundles.split(",") if kv)
     bundles = {k: v for k, v in bundles.items()
-               if v.startswith("stepin:") or os.path.exists(os.path.join(HERE, v.partition("@")[0], "manifest.json"))}
+               if v.startswith(("stepin:", "stepin5:")) or os.path.exists(os.path.join(HERE, v.partition("@")[0], "manifest.json"))}
     S["model_langs"] = {k: MODEL_LANGS.get(k, [k]) for k in bundles}
     langs = sorted({L for k in bundles for L in S["model_langs"][k]}, key=ALL_LANGS.index)
     S["calls"], S["index"] = load_calls(a.release, langs)

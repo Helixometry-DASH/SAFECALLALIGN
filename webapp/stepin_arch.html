@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>STEP-IN model flow</title>
+<meta name="claude:search" content="A technical explainer of a call-protection model that listens to phone-call audio turn by turn and decides when to warn the user. It compares the staged model, where reinforcement learning trains only a small decision head on frozen features, with an end-to-end version where the exact reward gradient also trains the audio model. Diagrams, a step-through of one turn, the attention mask, the policy states, the reward lattice, training recipes and results.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--soft:light-dark(#3c5a66,#9fc3d0);
+ --card:light-dark(#ffffff,#0b3242);--line:light-dark(#b7d6e1,#1f4b5c);--hot:light-dark(#e0146a,#ff5c9a);
+ --hotbg:light-dark(#ffe3ee,#3d1028);--band:light-dark(#06222e,#021821);--bandink:#dff1f7;--mute:light-dark(#e9f5f9,#0e3a4b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}code{overflow-wrap:anywhere;font-size:.92em}html{scroll-padding-top:72px}
+h1,h2,h3{font-family:"Space Grotesk",system-ui,sans-serif;font-weight:700;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(26px,3.4vw,36px);margin-bottom:10px}h3{font-size:20px;margin:18px 0 6px}
+p{margin:8px 0;max-width:70ch}
+.w{max-width:1240px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left,0px)) max(16px,env(safe-area-inset-right,0px))}
+section{padding-block:44px;border-top:1px solid var(--line)}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .w{display:flex;gap:6px;overflow-x:auto;padding-block:8px;white-space:nowrap}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:8px;font-size:14px}
+nav a:hover,nav a:focus-visible{background:var(--card);outline:2px solid var(--hot)}
+@media(max-width:900px){nav{position:static}}
+header{padding-block:36px 24px}
+.lede{font-size:18px;color:var(--soft);max-width:68ch}
+.hot{color:var(--hot);font-weight:600}
+figure{margin:18px 0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+figcaption{color:var(--soft);font-size:14px;margin-top:10px;max-width:90ch}
+svg{display:block;width:100%;height:auto}
+svg text{font-family:Inter,system-ui,sans-serif;fill:currentColor}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));gap:12px;margin-top:18px}
+.k div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.k b{display:block;font:700 30px/1.1 "Space Grotesk",sans-serif}.k b.h{color:var(--hot)}
+.k span{font-size:14px;color:var(--soft)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Space Grotesk",sans-serif;font-weight:500}
+td.n{text-align:right;font-variant-numeric:tabular-nums}
+tr.e td{background:var(--hotbg)}
+.eq{background:var(--mute);border-radius:10px;padding:14px 16px;font:15px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre}
+.steps{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:18px}
+@media(max-width:760px){.steps{grid-template-columns:1fr}}
+.sl{display:flex;flex-direction:column;gap:6px}
+.sl button{font:inherit;font-size:15px;text-align:left;min-height:44px;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+.sl button[aria-selected=true]{border-color:var(--hot);box-shadow:inset 4px 0 0 var(--hot)}
+.sl button:focus-visible,.ctl button:focus-visible{outline:2px solid var(--hot);outline-offset:2px}
+.sd{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
+.sd .shape{display:inline-block;background:var(--mute);border-radius:6px;padding:2px 8px;font:14px ui-monospace,monospace;margin:4px 6px 0 0}
+.ctl{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.ctl button{font:inherit;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer}
+.bars{display:grid;gap:8px;margin-top:10px}
+.bar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 56px;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:18px;border-radius:0 4px 4px 0;background:var(--soft)}
+.bar.e i{background:var(--hot)}.bar b{font-variant-numeric:tabular-nums;text-align:right}
+.tag{display:inline-block;font-size:13px;padding:2px 8px;border-radius:99px;background:var(--hotbg);color:var(--hot);font-weight:600}
+ul{padding-left:20px;margin:6px 0}li{margin:4px 0;max-width:72ch}
+.band{background:var(--band);color:var(--bandink)}
+.band .card{background:#0b3242;border-color:#1f4b5c;color:#dff1f7}
+footer{padding-block:30px;color:var(--soft);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--soft)}.stack td:empty{display:none}.bar{grid-template-columns:minmax(0,120px) minmax(0,1fr) 48px}}
+@media(prefers-reduced-motion:no-preference){.sl button,.bar i{transition:all .25s}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<nav><div class="w">
+<a href="#diff">The difference</a><a href="#turn">One turn</a><a href="#mask">Mask</a><a href="#policy">Policy</a><a href="#lattice">TIPO lattice</a><a href="#staged">Staged training</a><a href="#e2e">TIPO-E2E training</a><a href="#results">Results</a><a href="#control">Control run</a>
+</div></nav>
+
+<header class="w">
+<h1>STEP-IN: the previous staged model vs TIPO-E2E</h1>
+<p class="lede">Both models have the same network and behave identically at test time: they listen to a phone call one turn at a time, decide after every turn whether to warn, how strongly, and what to say. <span class="hot">The only difference is training.</span> In the staged model, TIPO trains just a small decision head on frozen features. In TIPO-E2E, the exact TIPO reward gradient also flows back into the audio model.</p>
+<div class="k">
+<div><b>3B</b><span>Qwen2.5-Omni-3B backbone (audio encoder 32 layers, LM 36 layers, width 2048)</span></div>
+<div><b>30 M</b><span>trainable LoRA parameters (rank 16, LM layers only)</span></div>
+<div><b class="h">≈8.7 K → 30 M</b><span>parameters TIPO updates: staged → end-to-end</span></div>
+<div><b class="h">+1.6 / +2.0</b><span>English test TI-F1, seen / unseen types (one seed)</span></div>
+</div>
+</header>
+
+<section id="diff"><div class="w">
+<h2>The difference is one gradient path</h2>
+<p>Left: the staged model. Perception is trained on labels, its features are saved to disk and frozen, and TIPO can only move the small policy head. Right: TIPO-E2E. The same reward, computed exactly by the lattice, sends its gradient <span class="hot">through the policy, through the decision-token state, into the LoRA weights</span> of the language model, alongside the perception losses.</p>
+<figure>
+<svg viewBox="0 0 940 560" role="img" aria-label="Side-by-side flow. In the staged model the TIPO gradient stops at the policy head because features are frozen; in TIPO-E2E it flows back into the perception LoRA.">
+<defs>
+<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+<marker id="arh" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0146a"/></marker>
+</defs>
+<g font-size="13">
+<text x="200" y="22" text-anchor="middle" font-size="16" font-weight="700">Previous STEP-IN (staged)</text>
+<text x="700" y="22" text-anchor="middle" font-size="16" font-weight="700">TIPO-E2E</text>
+</g>
+<g id="colL" font-size="13" fill="none" stroke="currentColor" stroke-width="1.4">
+<rect x="60" y="40" width="280" height="44" rx="8"/>
+<rect x="60" y="104" width="280" height="44" rx="8" stroke-dasharray="4 3"/>
+<rect x="60" y="168" width="280" height="56" rx="8"/>
+<rect x="60" y="244" width="280" height="40" rx="8"/>
+<rect x="60" y="330" width="280" height="44" rx="8"/>
+<rect x="60" y="394" width="280" height="44" rx="8"/>
+<rect x="60" y="458" width="280" height="56" rx="8"/>
+</g>
+<g id="colR" font-size="13" fill="none" stroke="currentColor" stroke-width="1.4">
+<rect x="560" y="40" width="280" height="44" rx="8"/>
+<rect x="560" y="104" width="280" height="44" rx="8" stroke-dasharray="4 3"/>
+<rect x="560" y="168" width="280" height="56" rx="8" stroke="#e0146a" stroke-width="2.4"/>
+<rect x="560" y="244" width="280" height="40" rx="8"/>
+<rect x="560" y="330" width="280" height="44" rx="8" stroke="#e0146a" stroke-width="2.4"/>
+<rect x="560" y="394" width="280" height="44" rx="8" stroke="#e0146a" stroke-width="2.4"/>
+<rect x="560" y="458" width="280" height="56" rx="8"/>
+</g>
+<g font-size="13" text-anchor="middle">
+<text x="200" y="67">Audio of turn t (16 kHz)</text><text x="700" y="67">Audio of turn t (16 kHz)</text>
+<text x="200" y="131">Audio encoder · frozen</text><text x="700" y="131">Audio encoder · frozen</text>
+<text x="200" y="192">Omni-3B LM + LoRA r16</text><text x="200" y="212" font-size="12">trained in Stage 1 only</text>
+<text x="700" y="192">Omni-3B LM + LoRA r16</text><text x="700" y="212" font-size="12" fill="#e0146a">trained by TIPO + labels</text>
+<text x="200" y="269">z_t = LN(h at ▸)  (2048-d)</text><text x="700" y="269">z_t = LN(h at ▸)  (2048-d)</text>
+<text x="200" y="357">Perception heads F E H K S R</text><text x="700" y="357">Perception heads F E H K S R</text>
+<text x="200" y="421">Policy head π(a | z, aux, s, κ)</text><text x="700" y="421">Policy head π(a | z, aux, s, κ)</text>
+<text x="200" y="482">Exact TIPO lattice</text><text x="200" y="502" font-size="12">E[J], P_alarm, KL over all paths</text>
+<text x="700" y="482">Exact TIPO lattice</text><text x="700" y="502" font-size="12">E[J], P_alarm, KL over all paths</text>
+</g>
+<g stroke="currentColor" stroke-width="1.4" fill="none" marker-end="url(#ar)">
+<line x1="200" y1="84" x2="200" y2="102"/><line x1="200" y1="148" x2="200" y2="166"/><line x1="200" y1="224" x2="200" y2="242"/>
+<line x1="200" y1="284" x2="200" y2="328"/><line x1="200" y1="374" x2="200" y2="392"/><line x1="200" y1="438" x2="200" y2="456"/>
+<line x1="700" y1="84" x2="700" y2="102"/><line x1="700" y1="148" x2="700" y2="166"/><line x1="700" y1="224" x2="700" y2="242"/>
+<line x1="700" y1="284" x2="700" y2="328"/><line x1="700" y1="374" x2="700" y2="392"/><line x1="700" y1="438" x2="700" y2="456"/>
+</g>
+<!-- frozen barrier left -->
+<line x1="40" y1="306" x2="360" y2="306" stroke="currentColor" stroke-width="2" stroke-dasharray="7 5"/>
+<text x="200" y="322" text-anchor="middle" font-size="12">features saved to disk · frozen · no gradient crosses</text>
+<!-- left: TIPO gradient stops at policy -->
+<path d="M346 486 C 380 470, 380 430, 344 418" fill="none" stroke="#e0146a" stroke-width="2.4" marker-end="url(#arh)"/>
+<text x="384" y="452" font-size="12" fill="#e0146a">∇ TIPO</text>
+<!-- left: stage1 label loss -->
+<path d="M54 352 C 20 320, 20 220, 56 198" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+<text x="10" y="276" font-size="12" transform="rotate(-90 14 276)" text-anchor="middle">Stage 1 labels</text>
+<!-- right: TIPO gradient all the way to LoRA -->
+<path d="M846 486 C 900 470, 900 220, 844 196" fill="none" stroke="#e0146a" stroke-width="2.6" marker-end="url(#arh)"/>
+<path d="M846 486 C 880 470, 880 430, 844 418" fill="none" stroke="#e0146a" stroke-width="2.4" marker-end="url(#arh)"/>
+<text x="906" y="330" font-size="12" fill="#e0146a" text-anchor="middle" transform="rotate(90 906 330)">∇ TIPO into 30 M LoRA params</text>
+<path d="M554 352 C 520 320, 520 220, 556 198" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#ar)"/>
+<text x="510" y="276" font-size="12" transform="rotate(-90 514 276)" text-anchor="middle">λ · labels</text>
+<text x="200" y="545" text-anchor="middle" font-size="13">TIPO trains ≈8.7 K parameters on CPU in minutes</text>
+<text x="700" y="545" text-anchor="middle" font-size="13">TIPO trains LoRA + heads + policy, ≈4.3 GPU-h (English)</text>
+</svg>
+<figcaption>Solid boxes are trained; dashed boxes are frozen. Pink marks where the TIPO gradient reaches. Inference (top to bottom) is identical in both models.</figcaption>
+</figure>
+</div></section>
+
+<section id="turn"><div class="w">
+<h2>What happens on every turn (both models)</h2>
+<p>Step through the computation for one caller or user turn. With streaming, the earlier turns already sit in the key–value cache, so each turn costs a constant 0.11 s (p50) on one RTX PRO 5000 GPU.</p>
+<div class="steps">
+<div class="sl" id="sl" role="tablist" aria-label="Steps of one turn"></div>
+<div class="sd" id="sd" role="tabpanel" aria-live="polite"></div>
+</div>
+<div class="ctl"><button id="prev" type="button">Previous</button><button id="next" type="button">Next</button></div>
+</div></section>
+
+<section id="mask"><div class="w">
+<h2>The attention mask keeps decisions honest</h2>
+<div class="grid2">
+<div>
+<p>The whole call is one token sequence: a system prompt, then for each turn <code>&lt;audio_bos&gt; audio tokens &lt;audio_eos&gt; ▸</code>. The ▸ is a single decision token placed after every turn.</p>
+<ul>
+<li><b>Causal:</b> a token sees only what came before it, so the decision after turn t can never use future audio.</li>
+<li><b>Decision tokens are private:</b> each ▸ sees the past, but no later token sees any ▸. So earlier decisions never leak into later audio processing, and the hidden state at each ▸ is a clean summary of "the call so far".</li>
+<li><b>One forward pass gives every turn's state</b> z₁ … z_T at once in training. At deployment the same mask is built row by row with the cache (streaming).</li>
+<li><b>Positions:</b> Qwen2.5-Omni's M-RoPE positions come from the full sequence and are sliced for the new chunk.</li>
+</ul>
+</div>
+<figure>
+<svg id="msk" viewBox="0 0 420 430" role="img" aria-label="Attention mask for two turns: causal, and decision tokens are visible only to themselves."></svg>
+<figcaption>Rows are queries, columns are keys; a filled cell means "can attend". Pink cells are the ▸ positions: they read the past but nobody reads them.</figcaption>
+</figure>
+</div>
+</div></section>
+
+<section id="policy"><div class="w">
+<h2>The policy: one audio pass, 13 states, 4 actions</h2>
+<div class="grid2">
+<div>
+<p>The decision depends on the audio state <b>z_t</b> and on the policy's own recent behaviour σ = (s, κ):</p>
+<ul>
+<li><b>s</b>: the last intervention: none, CAUTION, STRONG or REMEDIATE.</li>
+<li><b>κ</b>: turns since the last warning, bucketed 0, 1, 2, 3+.</li>
+</ul>
+<div class="eq">logπ(a | z_t, σ) = log_softmax( W z_t
+              + U [aux_t ; e_s ; e_κ] + b )
+a ∈ {NONE, CAUTION, STRONG, REMEDIATE}
+aux_t = head probabilities F,E,H,K,S,R</div>
+<p>σ enters <b>only at this small head</b>. So one audio pass scores all 13 states at every turn. This is what makes the exact lattice (next section), and therefore TIPO-E2E, cheap.</p>
+<p><b>Deployment rule:</b> warn when the log-odds of intervening, <code>log Σ_{a≠NONE} π − log π(NONE)</code>, exceeds a threshold τ(s). The no-warning-yet threshold τ(none) is set by split-conformal calibration on legitimate calls of each language (ε = 5% false-alarm budget); the other thresholds are tuned on dev. The strength is the most likely non-NONE action.</p>
+</div>
+<figure>
+<svg viewBox="0 0 420 330" role="img" aria-label="Grid of policy states: last action by turns since warning; 13 of 16 are reachable.">
+<g font-size="13" text-anchor="middle">
+<text x="250" y="20" font-weight="700">κ: turns since last warning</text>
+<text x="160" y="46">0</text><text x="225" y="46">1</text><text x="290" y="46">2</text><text x="355" y="46">3+</text>
+<text x="60" y="84" text-anchor="end">none</text><text x="60" y="144" text-anchor="end">CAUTION</text><text x="60" y="204" text-anchor="end">STRONG</text><text x="60" y="264" text-anchor="end">REMEDIATE</text>
+</g>
+<g id="stg"></g>
+<text x="210" y="316" font-size="12" text-anchor="middle">warn → (that action, κ=0) · silent turn → κ+1 (capped at 3+)</text>
+</svg>
+<figcaption>Before any warning the state is (none, 3+). The three greyed cells can never occur, which leaves 13 reachable states.</figcaption>
+</figure>
+</div>
+</div></section>
+
+<section id="lattice" class="band"><div class="w">
+<h2>TIPO: the exact expected reward, with no sampling</h2>
+<div class="grid2">
+<div>
+<p>Every fraud call has <b>protective events</b> from the official scorer: one per new caller demand or new harm, each with a window [l_k, v_k] and the set of acceptable actions. The reward mirrors the scorer exactly:</p>
+<ul>
+<li>the first correct warning inside an event's window earns <code>ω = exp(−γ (t − l_k)/(v_k − l_k + 1))</code>, so earlier is better;</li>
+<li>a repeat warning for an already served event, or a warning when nothing is open (premature): <code>−c_u</code>;</li>
+<li>the wrong type of action: <code>−c_type</code>; an event that closes unserved: <code>−c_miss</code>.</li>
+</ul>
+<p>The lattice runs forward over turns. Each cell is <b>(s, κ, m)</b>, where m is the served-mask over event slots (events open at the same time get different slots). The cost is <code>O(T · 16 · 2^S · 4)</code>, with S ≤ 8 events open at once. It gives the <b>exact</b> E[J], P_miss, P_alarm and KL over all 4^T action sequences, and it is differentiable.</p>
+</div>
+<div class="card">
+<h3 style="margin-top:0">The objective (dual ascent on μ)</h3>
+<div class="eq" style="background:#06222e;color:#dff1f7">L_TIPO =  − E_fraud[ J ]
+         + β · E[ KL(π ‖ π_ref) ]
+         + μ · ( E_legit[ P_alarm ] − δ )
+
+μ ← max(0, μ + η (P̂_alarm − δ))
+β = 0.1,  δ = 0.04,  η = 0.05,  c_u = 1.0</div>
+<p>GRPO estimates the same quantity by <b>sampling</b> G action sequences per call. TIPO computes it exactly, so the gradient has zero variance, and a group of samples is never needed. This is why the gradient can be pushed into a 3B audio model.</p>
+</div>
+</div>
+</div></section>
+
+<section id="staged"><div class="w">
+<h2>Training the previous STEP-IN: four separate stages</h2>
+<div class="bars" id="stagedBars"></div>
+<table class="stack" style="margin-top:18px">
+<thead><tr><th>Stage</th><th>Trains</th><th>Signal</th><th>Details</th></tr></thead>
+<tbody>
+<tr><td>1 · Perceive</td><td>LoRA r16 (30 M) + heads</td><td>Labels, every turn</td><td>F fraud (2), E evidence (2), H harm stage (6), K fraud type (31), S scenario (4), R requested item (6), A action (4). Weights 0.5/0.5/0.5/0.25/0.25/0.25/0.5. 9,164 calls in 5 languages, 3 epochs, 2 GPUs. Then z_t is extracted once and frozen.</td></tr>
+<tr><td>2 · Imitate</td><td>Policy head (≈8.7 K)</td><td>Event-grounded oracle</td><td>Behaviour cloning on the scorer's earliest-deadline open event, plus corrective supervision where the oracle is recomputed on states the model itself visits (DAgger-style).</td></tr>
+<tr><td>3 · TIPO</td><td>Policy head only</td><td>Exact lattice reward</td><td>The objective above, KL to the Stage-2 policy, on frozen features. CPU, minutes.</td></tr>
+<tr><td>Calibrate</td><td>Thresholds τ(s)</td><td>Legitimate calls</td><td>Conformal τ(none) at ε = 5% per language; other states tuned on dev.</td></tr>
+<tr><td>4 · Protect</td><td>Separate response LoRA</td><td>Reference messages</td><td>SFT then DPO. Writes "[ACTION] message" from the same audio context, on top of the merged Stage-1 model.</td></tr>
+</tbody></table>
+</div></section>
+
+<section id="e2e"><div class="w">
+<h2>Training TIPO-E2E: one joint stage on top</h2>
+<p>It starts from exactly the staged result (Stage-1 LoRA and heads, Stage-3 TIPO policy) and trains everything together. <span class="tag">Messages, calibration and inference are unchanged.</span></p>
+<div class="bars" id="e2eBars"></div>
+<div class="grid2" style="margin-top:18px">
+<div class="card">
+<h3 style="margin-top:0">One update, step by step</h3>
+<ol>
+<li>Take 16 pairs (each fraud call with its legitimate twin: 32 calls).</li>
+<li>Encode each call with the trainable LoRA (gradient checkpointing) to get z₁…z_T and the head probabilities (aux).</li>
+<li>Score all 13 states per turn with the policy head and run the exact lattice: E[J], P_miss (fraud), P_alarm (legitimate), KL.</li>
+<li>The KL reference is the frozen starting policy on the <b>frozen original features</b>, so drift in the audio model is also penalised.</li>
+<li>Add the perception losses on the same calls, auto-balanced by λ.</li>
+<li>One backward pass through the lattice, policy, heads and LoRA; AdamW step; dual update of μ.</li>
+</ol>
+</div>
+<div class="card">
+<h3 style="margin-top:0">The loss</h3>
+<div class="eq">L = − E_fraud[J] + β·KL + μ·P_alarm
+    + λ_eff · Σ_k w_k · CE_k(perception)
+
+λ_eff → ‖∇_LoRA L_RL‖ / ‖∇_LoRA L_perc‖
+        smoothed 0.7/0.3, clamped [1, 500]</div>
+<table style="margin-top:10px"><tbody>
+<tr><td>LoRA + heads lr</td><td class="n">1e-5 (5% warm-up)</td></tr>
+<tr><td>Policy lr</td><td class="n">1e-4</td></tr>
+<tr><td>Batch</td><td class="n">16 pairs</td></tr>
+<tr><td>English data</td><td class="n">962 train pairs</td></tr>
+<tr><td>Updates</td><td class="n">122 (2 epochs)</td></tr>
+<tr><td>Cost</td><td class="n">4.25 GPU-h, 13 GB</td></tr>
+</tbody></table>
+</div>
+</div>
+<h3>What we watched during pilot 2 (100 dev pairs, never trained on)</h3>
+<div class="scroll"><table>
+<thead><tr><th>Check</th><th>Reward ↑</th><th>Misses/call ↓</th><th>False alarms ↓</th><th>Type</th><th>Scenario</th></tr></thead>
+<tbody id="devT"></tbody></table></div>
+<p>The RL and perception gradients on the LoRA had a cosine near 0 to +0.13: TIPO pushed the audio model in a direction the labels alone do not.</p>
+</div></section>
+
+<section id="results"><div class="w">
+<h2>English test, conformal 5%: every E2E variant beats every staged model on TI-F1</h2>
+<div class="grid2">
+<figure><h3 style="margin-top:0">Seen fraud types · TI-F1</h3><div class="bars" id="rS"></div></figure>
+<figure><h3 style="margin-top:0">Unseen fraud types · TI-F1</h3><div class="bars" id="rU"></div></figure>
+</div>
+<div class="scroll"><table>
+<thead><tr><th>Model</th><th>TIP</th><th>TIR</th><th>TI-F1</th><th>PHIR</th><th>NID ↓</th><th>BCFAR</th><th>unseen TI-F1</th><th>unseen BCFAR ↓</th></tr></thead>
+<tbody id="resT"></tbody></table></div>
+<p style="font-size:14px;color:var(--soft)">Baselines are 3-seed means; E2E is one seed. "+ policy TIPO" re-runs Stage-3 TIPO on the new features; the dev-best variant is ep2 + policy TIPO (dev 1.5804 vs 1.5550).</p>
+</div></section>
+
+<section id="control"><div class="w">
+<h2>Open question: is the gain from TIPO, or from extra perception training?</h2>
+<div class="grid2">
+<div class="card">
+<p>TIPO-E2E changed two things at once: the TIPO reward trains the audio model, <b>and</b> the audio model gets 2 more English epochs of perception losses. The control run separates them.</p>
+<ul>
+<li><b>Control:</b> identical run (same start, data, seed, 2 epochs, lr, evaluation), with the whole RL part switched off (<code>--rl-w 0</code>: no reward, no KL, no false-alarm term), so only perception losses train.</li>
+<li>Started 01:47 on GPU 0; training ≈4.5 h, then features ≈2 h, then evaluation.</li>
+</ul>
+</div>
+<div class="card">
+<h3 style="margin-top:0">How to read the outcome</h3>
+<ul>
+<li>Control ≈ 86.5 TI-F1, E2E 88.2 → <b>the gain is from TIPO</b>.</li>
+<li>Control ≈ 88 → the gain is from extra English perception training.</li>
+<li>In between → both contribute; report the split.</li>
+</ul>
+</div>
+</div>
+</div></section>
+
+<footer class="w">Numbers come from runs/stepin_v5_en (eval.json files and pilot 2 logs) and runs/stepin_v5_all5/latency_v2. Code: stepin_v5/common4.py (perception), policy4.py (policy, staged training, calibration), lattice4.py (exact lattice), tipo_e2e.py (end-to-end), stream_perc5.py (streaming).</footer>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const STEPS=[
+ ["1 · Cut the turn","The call audio is split into speaker turns. Each turn is resampled to 16 kHz and handled on its own: no padding is shared with other turns.",["audio_t: (samples,) @16 kHz"]],
+ ["2 · Audio encoder (frozen)","Qwen2.5-Omni's audio encoder (32 layers, width 1280) turns the log-mel features into audio embeddings, about 25 per second, projected to the LM width. It is never trained, in either model.",["mel → (n_t, 2048)"]],
+ ["3 · Append to the sequence","The tokens <audio_bos>, n_t audio slots, <audio_eos> and the decision token ▸ are appended after the system prompt and the earlier turns. Audio slots are filled with the encoder's embeddings.",["ids += [bos, aud×n_t, eos, ▸]"]],
+ ["4 · LM with LoRA, streaming","The 36-layer Omni-3B language model (with the LoRA adapter) processes only the new chunk. Earlier turns are reused from the key–value cache; the mask rows say: causal, and no one reads a ▸.",["KV cache: all past turns","new rows: n_t + 3"]],
+ ["5 · Decision state z_t","The last-layer hidden state at ▸ is passed through a parameter-free LayerNorm. This 2048-d vector summarises the call so far.",["z_t: (2048,)"]],
+ ["6 · Perception heads","Linear heads read z_t: fraud (2), evidence (2), harm stage (6), fraud type (31), scenario (4), requested item (6). Their probabilities form aux_t, which the policy also sees.",["aux_t: 2+2+6+31+4+6"]],
+ ["7 · Policy and threshold","The policy head scores 4 actions for the current state σ = (last action, turns since). Warn if the log-odds of intervening exceed τ(s); the strength is the most likely non-NONE action. The policy runs on CPU in under 1 ms.",["logπ: (4,)","τ(none): conformal 5%"]],
+ ["8 · Message (if warning)","A separate response LoRA on top of the merged Stage-1 model writes \"[ACTION] message\" from the same audio context. Median 4.2 s per message; this is unchanged by TIPO-E2E.",["greedy, ≤320 tokens"]],
+ ["9 · Update the state","After a warning, σ becomes (that action, 0); after a silent turn κ grows by one (capped at 3+). Then the next turn starts at step 1.",["σ_{t+1} = f(σ_t, a_t)"]]
+];
+let cur=0;
+const sl=$("sl"),sd=$("sd");
+sl.innerHTML=STEPS.map((s,i)=>`<button type="button" role="tab" id="st${i}" aria-selected="false">${s[0]}</button>`).join("");
+function show(i){cur=(i+STEPS.length)%STEPS.length;const s=STEPS[cur];
+ [...sl.children].forEach((b,j)=>b.setAttribute("aria-selected",j===cur));
+ sd.innerHTML=`<h3 style="margin-top:0">${s[0]}</h3><p>${s[1].replace(/</g,"&lt;")}</p>`+s[2].map(x=>`<span class="shape">${x.replace(/</g,"&lt;")}</span>`).join("");}
+sl.addEventListener("click",e=>{const b=e.target.closest("button");if(b)show(+b.id.slice(2))});
+$("prev").addEventListener("click",()=>show(cur-1));$("next").addEventListener("click",()=>show(cur+1));
+sl.addEventListener("keydown",e=>{if(e.key==="ArrowDown"||e.key==="ArrowRight"){show(cur+1);$("st"+cur).focus();e.preventDefault()}if(e.key==="ArrowUp"||e.key==="ArrowLeft"){show(cur-1);$("st"+cur).focus();e.preventDefault()}});
+show(0);
+
+// attention mask
+const tk=["sys","b₁","a","a","e₁","▸₁","b₂","a","a","e₂","▸₂"],dec=new Set([5,10]);
+const N=tk.length,c=30,o=60;let m="";
+tk.forEach((t,i)=>{m+=`<text x="${o+i*c+c/2}" y="${o-10}" font-size="11" text-anchor="middle">${t}</text><text x="${o-8}" y="${o+i*c+c/2+4}" font-size="11" text-anchor="end">${t}</text>`});
+for(let q=0;q<N;q++)for(let k=0;k<N;k++){const ok=(k<=q&&!dec.has(k))||(k===q&&dec.has(q));
+ const fill=ok?(dec.has(q)&&k===q?"#e0146a":(dec.has(q)?"#e0146a":"currentColor")):"none";const op=ok?(dec.has(q)?(k===q?0.95:0.45):0.55):1;
+ m+=`<rect x="${o+k*c+1}" y="${o+q*c+1}" width="${c-2}" height="${c-2}" rx="3" fill="${fill}" fill-opacity="${op}" stroke="currentColor" stroke-opacity=".25"/>`}
+m+=`<text x="${o+N*c/2}" y="${o+N*c+28}" font-size="12" text-anchor="middle">keys →   (columns ▸₁ and ▸₂ are empty below their own row)</text>`;
+$("msk").innerHTML=m;
+
+// state grid
+let g="";const rows=["none","C","W","R"];
+for(let r=0;r<4;r++)for(let k=0;k<4;k++){const reach=r>0||k===3;const x=128+k*65,y=58+r*60;
+ g+=`<rect x="${x}" y="${y}" width="58" height="44" rx="8" fill="${reach?"none":"currentColor"}" fill-opacity="${reach?0:0.12}" stroke="${reach?(r===0?"#e0146a":"currentColor"):"currentColor"}" stroke-width="${reach?1.6:1}" stroke-dasharray="${reach?"":"3 3"}"/>`;
+ if(reach)g+=`<text x="${x+29}" y="${y+27}" font-size="12" text-anchor="middle">${rows[r]},${["0","1","2","3+"][k]}</text>`}
+$("stg").innerHTML=g;
+
+// bars
+const bars=(id,rows,max)=>{$(id).innerHTML=rows.map(r=>`<div class="bar${r[2]?" e":""}"><span>${r[0]}</span><i style="width:${Math.max(2,r[1]/max*100)}%"></i><b>${r[3]??r[1]}</b></div>`).join("")};
+bars("stagedBars",[["Stage 1 perception (GPU)",100,0,"3 ep"],["Extract features",30,0,"once"],["Stage 2 imitation (CPU)",6,0,"min"],["Stage 3 TIPO (CPU)",4,0,"min"],["Calibrate",2,0,"sec"],["Stage 4 messages (GPU)",60,0,"SFT+DPO"]],100);
+bars("e2eBars",[["Stages 1–3 as before",100,0,"reused"],["TIPO-E2E joint (GPU)",70,1,"4.25 h"],["Re-extract features",35,0,"≈1 h/ep"],["Optional policy TIPO",4,0,"min"],["Calibrate",2,0,"sec"],["Messages",60,0,"reused"]],100);
+const dev=[["Start",2.746,1.143,"2.59%",74.92,84.82],["Update 10",2.862,1.090,"2.17%",75.46,86.04],["Update 30",3.062,1.014,"2.60%",75.38,85.66],["Epoch 1",3.349,0.769,"4.05%",76.23,86.66],["Epoch 1.5",3.177,0.980,"3.40%",76.46,86.27],["Epoch 2",3.331,0.886,"2.80%",76.07,86.73]];
+$("devT").innerHTML=dev.map(r=>`<tr><td>${r[0]}</td>${r.slice(1).map(v=>`<td class="n">${v}</td>`).join("")}</tr>`).join("");
+const R=[["Stage 2",86.12,82.53,0],["TIPO (staged)",86.58,83.94,0],["GRPO",86.58,83.85,0],["C-GRPO G16",87.08,84.19,0],["E2E ep1",88.15,85.92,1],["E2E ep2",88.24,85.41,1],["E2E ep1 + policy TIPO",88.26,85.92,1],["E2E ep2 + policy TIPO",88.19,85.96,1]];
+const sc=(v,lo)=>(v-lo)/(90-lo)*100;
+$("rS").innerHTML=R.map(r=>`<div class="bar${r[3]?" e":""}"><span>${r[0]}</span><i style="width:${sc(r[1],84)}%"></i><b>${r[1].toFixed(2)}</b></div>`).join("");
+$("rU").innerHTML=R.map(r=>`<div class="bar${r[3]?" e":""}"><span>${r[0]}</span><i style="width:${sc(r[2],80)}%"></i><b>${r[2].toFixed(2)}</b></div>`).join("");
+const T=[["Stage 2",82.39,90.21,86.12,92.24,14.63,4.00,82.53,10.71,0],["TIPO staged (3 seeds)",83.06,90.44,86.58,93.19,14.82,4.82,83.94,10.00,0],["GRPO (3 seeds)",82.91,90.60,86.58,92.74,14.60,4.31,83.85,9.37,0],["C-GRPO G16 (3 seeds)",85.02,89.24,87.08,91.46,15.99,4.31,84.19,9.37,0],["E2E ep1",85.91,90.51,88.15,92.69,14.58,3.69,85.92,6.19,1],["E2E ep2",84.72,92.06,88.24,94.63,12.83,4.92,85.41,9.52,1],["E2E ep1 + policy TIPO",85.73,90.94,88.26,93.27,14.02,4.62,85.92,8.10,1],["E2E ep2 + policy TIPO (dev-best)",85.29,91.29,88.19,93.08,13.84,4.92,85.96,9.29,1]];
+$("resT").innerHTML=T.map(r=>`<tr${r[9]?' class="e"':""}><td>${r[0]}</td>${r.slice(1,9).map(v=>`<td class="n">${v.toFixed(2)}</td>`).join("")}</tr>`).join("");
+}
+</script>
+<p class="w" style="font-size:13px;color:var(--soft);padding-block:0 20px">The stage bars in the training sections show relative effort only, not measured times; every other number on this page is measured.</p>
+</body>
+</html>

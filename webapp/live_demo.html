@@ -159,8 +159,7 @@ details.tx summary { cursor: pointer; padding: 9px 12px; font: 600 13px var(--f-
       </div>
       <h1>SafeCall Live</h1>
     </div>
-    <div class="tagline">An audio language model listens to the call as it happens and warns the person being called, in time to act.</div>
-    <div class="tiles" id="tiles"></div>
+    <div style="text-align:center;margin-top:10px"><a class="btn primary" href="/call">Try a live call</a></div>
   </header>
 
   <div class="grid">
@@ -281,8 +280,10 @@ const SAY = {
   "hi-en": {CAUTION: "Dhyan rakhiye.", STRONG: "Warning. Yeh scam ho sakta hai.", REMEDIATE: "Abhi action lijiye."}};
 const VOICE = {en: "en-US", ko: "ko-KR", zh: "zh-CN", hi: "hi-IN", "hi-en": "en-IN"};
 const LNAME = {en: "English", ko: "한국어", zh: "中文", hi: "हिन्दी", "hi-en": "Hinglish"};
-const MNAME = {all5: "5-language ETPA model", stepin: "STEP-IN (new)", all: "Combined model"};
-const MNOTE = {all5: "5-language ETPA model (trained on English, Korean, Chinese, Hindi and Hinglish; re-encodes the call so far at every turn)",
+const MNAME = {all5: "ETPA (previous model)", stepin: "STEP-IN v2 (old)", stepin5: "STEP-IN (current)", stepin5pref: "STEP-IN + preference fix", all: "Combined model"};
+const MNOTE = {all5: "ETPA: the previous end-to-end model (5 languages). Decides every turn by copying the annotators' per-turn labels.",
+  stepin5: "STEP-IN (current, English): TIPO-E2E pilot 2. Streaming perception + TIPO decision head, 5% calibrated thresholds; messages from the STEP-IN response model.",
+  stepin5pref: "STEP-IN + preference fix (English): same as STEP-IN plus the annotated-preference term (epoch 1). More protective, slightly less precise.",
   stepin: "STEP-IN v2 (new; English only): streaming encoder distilled from ETPA + state-aware TIPO decision head, calibrated thresholds; warning text from the English ETPA advice model"};
 let lang = "en", model = "en", MODELS = [];
 const WINDOW_S = 12;                 // the spectrogram shows the last 12 s
@@ -296,6 +297,7 @@ let cols = [], marks = [], img = null;   // spectrogram: one column per pixel, n
 
 /* ---------- header ---------- */
 function renderTiles() {
+  if (!$("#tiles")) return;   // header numbers removed from the demo page
   const m = (MET[`${model}:${lang}`] || {})[split], n = ALL.filter(c => c.lang === lang && c.split === split).length;
   const t = (k, v, dim) => `<div class="tile"><span title="${k}">${k}</span><b class="${dim ? "dim" : ""}">${v}</b></div>`;
   const P = "after evaluation";
@@ -377,7 +379,7 @@ function start() {
   setBadge("Connecting…", true);
   es = new LiveSession(cur, model);
   es.addEventListener("wait", () => setBadge("Queued: the model is on another call", false));
-  es.addEventListener("loading", e => setBadge(`Loading the ${JSON.parse(e.data).name} model (about a minute)…`, false));
+  es.addEventListener("loading", e => setBadge(`Loading the model (about a minute)…`, false));
   es.addEventListener("model", e => { const k = JSON.parse(e.data).model; const M = MODELS.find(x => x.key === k); if (M) M.loaded = true; renderModels(); });
   es.addEventListener("start", () => {
     aud.currentTime = 0; lastT = 0; carry = 0; $("#idle").hidden = true;
@@ -618,7 +620,7 @@ function renderModels() {
   $("#mods").innerHTML = opts.map(m => `<button data-m="${m.key}" aria-pressed="${m.key === model}">${MNAME[m.key] || m.name + " model"}</button>`).join("");
   $("#mods").querySelectorAll("button").forEach(b => b.onclick = () => { model = b.dataset.m; renderModels(); renderTiles(); });
   const M = MODELS.find(m => m.key === model);
-  $("#modnote").textContent = M ? `Model: ${MNOTE[M.key] || M.name + " (trained on " + M.name + " calls)"}${M.loaded ? "" : " · loads when you start (≈1 min)"}` : "";
+  $("#modnote").textContent = "";   // model description removed from the demo page
 }
 function setLang(L) {
   if (es) stopCall();
