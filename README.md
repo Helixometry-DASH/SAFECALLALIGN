@@ -19,12 +19,20 @@ English, Chinese, Korean, Hindi, Indonesian, Spanish, Vietnamese, Portuguese-BR,
 
 ## Layout
 ```
-configs/   languages.yaml, taxonomy.yaml
-docs/      taxonomy.md
-src/       safecallalign/ (pipeline modules — pending)
-scripts/   stage entry points (pending)
-tests/
+configs/     languages, taxonomy, entities, profile schema, generation seeds
+docs/        taxonomy, schema, metrics definitions, plans, annotation review
+scripts/     dataset pipeline: generation, annotation, QC/repair, TTS + voice fixes,
+             release build/verification, HF upload, metrics (metrics_v2.py), the previous
+             end-to-end model (etpa_final.py), message judging
+v60/         taxonomy of the released dataset version
+webapp/      review pages, live demos (live_demo.py, live_call.py, stepin_live5.py), method figure
+stepin/      STEP-IN v1 (first prototype, English)
+stepin_v2/   STEP-IN v2: streaming encoder + exact intervention lattice (lattice2.py), TIPO head
+stepin_v3/   paper metrics (metrics_tip.py), per-event lattice, English family-holdout split
+stepin_v4/   STEP-IN v4, English: perception training, feature extraction, policy + baselines
+stepin_v5/   STEP-IN, final 5-language system (used for the paper) - see stepin_v5/README.md
 ```
+Experiment outputs, checkpoints, data and audio are not in git (see `.gitignore`).
 
 ## Setup
 
